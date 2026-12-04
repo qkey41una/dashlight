@@ -5,6 +5,55 @@ export const DEMO_SECONDS = 34
 const clamp01 = (x) => Math.max(0, Math.min(1, x))
 const between = (t, a, b) => t >= a && t < b
 
+// What the demo's turn has done by second t: the prompt lands at 1s, the run ends at 28s
+const TURN_START = 1
+const TURN_END = 28
+// two edits, at 9s (+42 -7) and 18s (+9 -3): the same two lines the log shows
+const edits = (t) => [t >= 9 ? [42, 7] : null, t >= 18 ? [9, 3] : null].filter(Boolean)
+
+function demoChanges(t) {
+  const e = edits(t)
+  if (e.length === 0) return null
+  // the session had already changed 120 and 34 lines before this turn
+  return { added: 120 + e.reduce((s, x) => s + x[0], 0), removed: 34 + e.reduce((s, x) => s + x[1], 0), files: 4 + e.length }
+}
+
+// One permission check about every 0.7s while the turn runs: mostly allowed by a rule, a few asked
+// (blue once answered, amber while waiting), one denied at the test failure
+function demoGate(t) {
+  if (t < TURN_START) return null
+  const n = Math.min(38, Math.floor((Math.min(t, TURN_END) - TURN_START) / 0.7) + 1)
+  const cells = []
+  for (let i = 0; i < n; i++) {
+    const born = TURN_START + i * 0.7
+    const asks = i % 9 === 4
+    const status = i === 15 ? 'denied' : asks ? (t - born < 1.4 && t < TURN_END ? 'pending' : 'approved') : 'allowed'
+    cells.push({ status, sub: i % 5 === 3 })
+  }
+  const counts = { allowed: 0, approved: 0, pending: 0, denied: 0 }
+  for (const c of cells) counts[c.status] += 1
+  return { cells: cells.slice(-40), counts }
+}
+
+function demoReceipt(t, cost) {
+  if (t < TURN_START) return null
+  const live = t < TURN_END
+  const e = edits(t)
+  const upto = Math.min(t, TURN_END)
+  return {
+    live,
+    durationMs: Math.round((upto - TURN_START) * 1000),
+    calls: Math.floor((upto - TURN_START) * 0.9),
+    edits: e.length,
+    errors: t >= 10.5 ? 1 : 0,
+    spawns: (t >= 6 ? 1 : 0) + (t >= 6.5 ? 1 : 0),
+    added: e.reduce((s, x) => s + x[0], 0),
+    removed: e.reduce((s, x) => s + x[1], 0),
+    denied: t >= 11 ? 1 : 0,
+    cost: Math.max(0, cost - 0.02),
+  }
+}
+
 export function demoState(t) {
   const ctx = 0.08 + 0.38 * clamp01(t / 28)
   const cost = 0.02 + 0.39 * clamp01(t / 28)
@@ -37,12 +86,9 @@ export function demoState(t) {
       { label: 'ctx', kind: 'ctx', values: Array.from({ length: 24 }, (_, i) => Math.round(i < 14 ? 20 + i * 3.2 : 14 + (i - 14) * 2.6)) },
       { label: '5h', kind: 'limit', values: Array.from({ length: 24 }, (_, i) => Math.round(10 + 14 * (i / 23) + Math.sin(i / 2) * 1.5)) },
     ],
-    changes: t > 9 ? { added: 84 + Math.floor(t), removed: 21, files: 3 } : null,
-    gate: {
-      cells: Array.from({ length: 30 }, (_, i) => ({ status: i % 11 === 7 ? 'approved' : i % 17 === 5 ? 'denied' : i === 29 && t % 6 < 3 ? 'pending' : 'allowed', sub: i % 5 === 3 })),
-      counts: { allowed: 24, approved: 3, pending: t % 6 < 3 ? 1 : 0, denied: 2 },
-    },
-    receipt: { live: driving, durationMs: (42 + t) * 1000, calls: 12, edits: 3, errors: t >= 10.5 ? 1 : 0, spawns: 1, added: 45, removed: 12, denied: 0, cost: 0.31 },
+    changes: demoChanges(t),
+    gate: demoGate(t),
+    receipt: demoReceipt(t, cost),
     cache: { ratio: 94, warm: true, leftMs: (4 * 60 - (t % 30) * 8) * 1000 },
     env: { claudeMd: 2, rules: 3, mcp: 4, hooks: 16, unreadable: false },
     tools: {

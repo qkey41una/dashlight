@@ -1178,12 +1178,12 @@ test('the text version shows the turn and the permission strip, and the band sho
   const els = { Box: el('Box'), Text: el('Text') }
   const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
   const text = textRows(els, demoState(14), 14000).map(flat).join('\n')
-  expect(text).toMatch(/last 42s|turn 56s/)
-  expect(text).toMatch(/gate .*allowed 24/)
+  expect(text).toMatch(/turn 13s/)
+  expect(text).toMatch(/gate .*allowed \d+/)
   const band = bandPieces({ ...demoState(14), tools: null }).map((x: any) => x[0]).join('')
-  expect(band).toMatch(/\+9\d -21/)
+  expect(band).toMatch(/\+162 -41/)
   applyOptions({ show_changes: false })
-  expect(bandPieces(demoState(14)).map((x: any) => x[0]).join('')).not.toMatch(/-21/)
+  expect(bandPieces(demoState(14)).map((x: any) => x[0]).join('')).not.toMatch(/-41/)
   applyOptions({})
 })
 
@@ -1227,4 +1227,23 @@ test('the HUD is three cards, and a short pane gives up setup first, then the sm
   expect(tight.find((c: any) => c.group === 'usage').rows.length).toBeGreaterThanOrEqual(3)
   expect(tight.find((c: any) => c.group === 'activity').rows.some((r: any) => r.p === 1)).toBe(true)
   expect(names(1).length).toBeGreaterThan(0)
+})
+
+test('the demo tells one story: the turn runs, edits land with the log, the receipt settles at the end', async () => {
+  expect(demoState(0.5).receipt).toBe(null)
+  expect(demoState(0.5).gate).toBe(null)
+  const mid = demoState(11.6)
+  expect(mid.receipt.live).toBe(true)
+  expect(mid.receipt.errors).toBe(1)
+  expect(mid.receipt.added).toBe(42) // the +42 -7 edit the log shows at 9s
+  expect(mid.gate.counts.denied).toBe(1)
+  const end = demoState(30)
+  expect(end.receipt.live).toBe(false)
+  expect(end.receipt.durationMs).toBe(27000)
+  expect(end.receipt.added).toBe(51) // plus the +9 at 18s
+  expect(end.receipt.removed).toBe(10)
+  expect(end.changes).toEqual({ added: 171, removed: 44, files: 6 })
+  expect(end.gate.cells.length).toBeLessThanOrEqual(40)
+  // the receipt stays put once the run is over
+  expect(demoState(33).receipt.durationMs).toBe(27000)
 })
