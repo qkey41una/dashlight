@@ -20,7 +20,7 @@ const { applyOptions, COLORS } = await import(HOOKS + 'settings.js')
 const px = await import(HOOKS + 'px.js')
 const { bandPieces, fitPieces } = await import(HOOKS + 'deck-live.js')
 
-const [mode, out, theme = 'dark', bgHex = '1a1b26', arg] = process.argv.slice(2)
+const [mode, out, theme = 'dark', bgHex = '050505', arg] = process.argv.slice(2)
 if (!mode || !out) {
   console.error('usage: render-media.mjs still|frames <out> [theme] [terminalBg] [second|fps]')
   process.exit(1)
@@ -71,13 +71,16 @@ if (mode === 'still') {
 // the demo render; the conversation is made up. Drawn with the same bitmap font as the pane.
 function scene() {
   const { CW, CH, createImage, roundRect, disc, strokeLine, text, textWidth, blend } = px
-  const WIN = 0x1a1b26 // the terminal's background
-  const FG = 0xc0caf5
-  const DIM = 0x565f89
-  const GREEN = 0x9ece6a
-  const RED = 0xf7768e
-  const ORANGE = 0xff9e64
-  const PURPLE = 0xbb9af7
+  // The colours of Ghostty's dark theme "X": near-black, with a warm white for the text
+  const WIN = 0x050505 // the terminal's background
+  const FG = 0xf7f1ff
+  const DIM = 0x8c8a99
+  const GREEN = 0x7bd88f
+  const RED = 0xfc618d
+  const ORANGE = 0xfd9353
+  const PURPLE = 0x948ae3
+  const EDGE = 0x2e2e34 // the window's edge, and the line between the conversation and the pane
+  const WELL = 0x151518 // the filled box behind what the user typed
   applyOptions({ theme: 'dark', background: 'transparent' })
 
   // second 29 of the demo: the run is over, so it matches the conversation, which ends in passing tests
@@ -96,7 +99,7 @@ function scene() {
   const wy = SHADOW - 14
 
   // the window: a soft shadow, the body, a faint edge
-  roundRect(img, wx, wy, winW, winH, 14, { fill: WIN, glow: 0x000000, glowAlpha: 0.55, glowR: 40, stroke: 0x3b4261, strokeAlpha: 0.9 })
+  roundRect(img, wx, wy, winW, winH, 14, { fill: WIN, glow: 0x000000, glowAlpha: 0.55, glowR: 40, stroke: EDGE, strokeAlpha: 1 })
 
   // the title bar: three lights and a centred title
   for (const [i, c] of [0xff5f57, 0xfebc2e, 0x28c840].entries()) disc(img, wx + 24 + i * 22, wy + TITLE / 2, 6.5, c, 1)
@@ -127,7 +130,7 @@ function scene() {
     row()
   }
   // the prompt the user typed
-  roundRect(img, x0 - 6, y - 3, LEFT_COLS * CW - 4, 2 * CH + 2, 8, { fill: 0x24283b, fillAlpha: 0.9 })
+  roundRect(img, x0 - 6, y - 3, LEFT_COLS * CW - 4, 2 * CH + 2, 8, { fill: WELL, fillAlpha: 1 })
   text(img, '>', x0 + 2, y + 1, FG, 1, true)
   text(img, 'Move the API to Rust. Done means: every test', x0 + 2 * CW, y + 1, FG, 1, false)
   text(img, 'passes.', x0 + 2 * CW, y + CH + 1, FG, 1, false)
@@ -175,7 +178,7 @@ function scene() {
     text(img, clean, bx, bandY, color, 1, bold === true)
     bx += textWidth(clean)
   }
-  roundRect(img, x0 - 6, boxY, LEFT_COLS * CW - 4, 2 * CH, 8, { stroke: 0x3b4261, strokeAlpha: 1 })
+  roundRect(img, x0 - 6, boxY, LEFT_COLS * CW - 4, 2 * CH, 8, { stroke: EDGE, strokeAlpha: 1 })
   text(img, '>', x0 + 2, boxY + Math.round(CH / 2), FG, 1, true)
   text(img, 'Add a test for the session cache', x0 + 2 * CW, boxY + Math.round(CH / 2), DIM, 1, false)
   text(img, '>> auto mode on (shift+tab to cycle)', x0 + 2, footY, PURPLE, 1, false)
@@ -183,7 +186,7 @@ function scene() {
   // the pane: its picture over the terminal's own background, after a thin dividing line
   const px0 = wx + PAD + LEFT_COLS * CW + 14
   const py0 = wy + TITLE
-  strokeLine(img, px0 - 8, py0 + 2, px0 - 8, py0 + pane.h - 2, 0x3b4261, 1, 1.2)
+  strokeLine(img, px0 - 8, py0 + 2, px0 - 8, py0 + pane.h - 2, EDGE, 1, 1.2)
   for (let yy = 0; yy < pane.h; yy++) {
     for (let xx = 0; xx < pane.w; xx++) {
       const s = (yy * pane.w + xx) * 4

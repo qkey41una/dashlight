@@ -30,10 +30,11 @@ def font(weight, size):
     return ImageFont.truetype(FONTS + weight + '.ttf', size)
 
 # the pane's own palette (dark)
-INK = (10, 11, 16)
-TEXT = (230, 232, 244)
-SOFT = (169, 177, 214)
-DIM = (130, 138, 170)
+# Ghostty's dark theme "X": near-black, a warm white
+INK = (5, 5, 5)
+TEXT = (247, 241, 255)
+SOFT = (196, 192, 210)
+DIM = (140, 138, 153)
 BLUE, GREEN, AMBER, PURPLE, ORANGE = (78, 161, 255), (63, 224, 138), (255, 194, 75), (157, 140, 255), (217, 119, 87)
 
 # ------------------------------------------------------------------ where the pane sits
@@ -73,19 +74,19 @@ def background():
     px = img.load()
     for y in range(H):
         t = y / H
-        c = tuple(int(INK[i] * (1 - t) + (INK[i] + 6) * t) for i in range(3))
+        c = tuple(int(INK[i] * (1 - t) + (INK[i] + 4) * t) for i in range(3))
         for x in range(W):
             px[x, y] = c
-    # a soft light, off to the pane's side
+    # a soft light, off to the pane's side: neutral, so the black stays black
     glow = Image.new('RGB', (W, H), (0, 0, 0))
-    ImageDraw.Draw(glow).ellipse((PX - 380, PY - 160, PX + PW + 380, PY + PH + 160), fill=(36, 48, 120))
+    ImageDraw.Draw(glow).ellipse((PX - 380, PY - 160, PX + PW + 380, PY + PH + 160), fill=(40, 40, 46))
     glow = glow.filter(ImageFilter.GaussianBlur(190))
     img = ImageChops.add(img, glow.point(lambda v: int(v * 0.55)))
     d = ImageDraw.Draw(img)
     # a very faint dot grid
     for gy in range(40, H, 40):
         for gx in range(40, W, 40):
-            d.point((gx, gy), fill=(34, 36, 52))
+            d.point((gx, gy), fill=(30, 30, 34))
     # a quiet signature, and the honest caption
     d.ellipse((120, 80, 134, 94), fill=ORANGE)
     d.text((148, 71), 'dashlight', font=font('Bold', 30), fill=TEXT)
@@ -99,7 +100,7 @@ def plate():
     ImageDraw.Draw(surf).rounded_rectangle(box, 22, fill=(0, 0, 0, 200))
     out = surf.filter(ImageFilter.GaussianBlur(40))
     top = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(top).rounded_rectangle(box, 22, fill=(18, 19, 28, 255), outline=(52, 56, 78, 255), width=1)
+    ImageDraw.Draw(top).rounded_rectangle(box, 22, fill=(12, 12, 14, 255), outline=(44, 44, 50, 255), width=1)
     return Image.alpha_composite(out, top)
 
 # ------------------------------------------------------------------ type
