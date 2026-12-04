@@ -90,7 +90,9 @@ function freshState() {
 
 // Mask anything that looks like a credential before it is drawn or logged
 export function redact(text) {
-  const NAME = '[A-Za-z0-9_]*(?:api[_-]?key|token|secret|password|passwd|authorization|credential)[A-Za-z0-9_]*'
+  // The part before the keyword is bounded: an open-ended prefix makes a long run of letters cost time
+  // in proportion to its square, and a command can carry a very long run (a base64 blob, a hash)
+  const NAME = '[A-Za-z0-9_]{0,40}(?:api[_-]?key|token|secret|password|passwd|authorization|credential)[A-Za-z0-9_]{0,40}'
   return (
     text
       .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, (m) => m.split(/\s+/)[0] + ' ***')
@@ -104,12 +106,13 @@ export function redact(text) {
       .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+):[^\s/@]+@/gi, '$1:***@')
       .replace(/(\bcurl\b[^\n]*?\s-u\s+)[^\s:]+:\S+/g, '$1***')
       // --token X, --password X, --api-key=X
-      .replace(/(--[A-Za-z-]*(?:token|password|passwd|secret|api-?key)[A-Za-z-]*)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1 ***')
+      .replace(/(--[A-Za-z-]{0,40}(?:token|password|passwd|secret|api-?key)[A-Za-z-]{0,40})(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1 ***')
   )
 }
 
 function clean(text, max) {
-  const one = redact(String(text || '')).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+  // Only the start can be shown, so only the start is read: a pasted megabyte costs no more than a line
+  const one = redact(String(text || '').slice(0, Math.max(2000, max * 8))).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
   return one.length > max ? one.slice(0, max - 1) + '…' : one
 }
 
@@ -545,6 +548,14 @@ export async function onTurnComplete($, e) {
     }
     // The receipt for the turn that just ended; its cost is worked out when drawn, since the
     // session's figure often arrives after the turn is complete
+    // An ask the person turned down, or one cut off by an interrupt, never reaches tool.call to be
+    // settled there: the turn is over, so it is settled here as refused
+    for (const cell of state.gate) {
+      if (cell.status === 'pending') {
+        cell.status = 'refused'
+        state.turn.denied += 1
+      }
+    }
     if (state.turn.startedAt !== null) state.receipt = { ...state.turn, durationMs: Number.isFinite(e.durationMs) ? e.durationMs : now - state.turn.startedAt }
     state.main = { status: 'done', task: e.reason === 'answer' ? 'finished · ' + Math.round((e.durationMs || 0) / 1000) + 's' : e.reason ? String(e.reason) : 'stopped', doneAt: now }
     await touch($)
@@ -755,7 +766,8 @@ export async function onMeasure($, e) {
 export async function onToolCheck($, e, verdict, origin) {
   if (!e.tool_use_id || !verdict || !verdict.decision) return
   if (origin && origin.plugin !== 'engine') return
-  const status = verdict.decision === 'allow' ? 'allowed' : verdict.decision === 'ask' ? 'pending' : 'denied'
+  const status = { allow: 'allowed', ask: 'pending', deny: 'denied' }[verdict.decision]
+  if (!status) return // a decision this build does not know is not guessed at
   state.gate.push({ id: e.tool_use_id, tool: e.tool, decision: verdict.decision, status, sub: e.agentId !== undefined })
   if (state.gate.length > 60) state.gate.shift()
   if (status === 'denied') state.turn.denied += 1

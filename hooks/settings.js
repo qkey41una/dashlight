@@ -48,9 +48,6 @@ PALETTES.dracula = mk(0x191a21, 0x282a36, 0x44475a, 0x5a5f7a, 0x7d8bbd, 0xc0c4dc
 PALETTES['catppuccin-latte'] = mk(0xdce0e8, 0xeff1f5, 0xccd0da, 0xacb0be, 0x6c6f85, 0x5c5f77, 0x4c4f69, 0xc2410c, 0x8839ef, 0x1e66f5, 0x2f7f1f, 0xd20f39, 0x9a5b00)
 PALETTES['solarized-light'] = mk(0xeee8d5, 0xfdf6e3, 0xe3dcc3, 0xa7b1b1, 0x657b83, 0x586e75, 0x073642, 0xcb4b16, 0x6c71c4, 0x268bd2, 0x5f6e00, 0xdc322f, 0x946800)
 
-// Which presets are light, so `auto` and the text version can tell
-export const LIGHT_PRESETS = ['light', 'catppuccin-latte', 'solarized-light']
-
 // The colours every drawing module reads. Changed in place by applyOptions.
 export const COLORS = { ...PALETTES.dark }
 

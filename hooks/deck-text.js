@@ -67,14 +67,17 @@ export function textRows(els, v, now) {
   if (f.tools && v.tools && (v.tools.counts.length > 0 || v.tools.running.length > 0)) {
     const pieces = []
     for (const t of v.tools.running.slice(0, 2)) pieces.push(['◐ ' + t.name + (t.detail ? ' ' + t.detail : '') + '  ', C.orange])
-    for (const t of v.tools.counts) pieces.push([(t.fail > 0 && t.ok === 0 ? '✗ ' : '✓ ') + t.name + ' ×' + (t.ok + t.fail) + '  ', t.fail > 0 && t.ok === 0 ? C.red : C.green])
+    for (const t of v.tools.counts.slice(0, 6)) pieces.push([(t.fail > 0 && t.ok === 0 ? '✗ ' : '✓ ') + t.name + ' ×' + (t.ok + t.fail) + '  ', t.fail > 0 && t.ok === 0 ? C.red : C.green])
     out.push(row(pieces))
   }
   if (f.breakdown && v.breakdown) {
     const b = v.breakdown
     const cells = 24
     const bar = []
-    for (const s of b.segs) bar.push([('\u2588').repeat(Math.max(1, Math.round(s.frac * cells))), groupColor(s.id)])
+    // each group at least one cell, then the largest give cells back until the bar fits its width
+    const sizes = b.segs.map((s) => Math.max(1, Math.round(s.frac * cells)))
+    while (sizes.reduce((p, q) => p + q, 0) > cells && Math.max(...sizes) > 1) sizes[sizes.indexOf(Math.max(...sizes))] -= 1
+    b.segs.forEach((s, i) => bar.push([('\u2588').repeat(sizes[i]), groupColor(s.id)]))
     const kilo = (n) => (n >= 1000000 ? Math.round(n / 100000) / 10 + 'M' : Math.round(n / 1000) + 'k')
     const top = [...b.segs].sort((p, q) => q.tokens - p.tokens).slice(0, 3).map((s) => [' ' + MIX_LABEL[s.id] + ' ' + kilo(s.tokens), groupColor(s.id)])
     out.push(row([['window ', C.dim], ...bar, ...top, ...(v.compact ? [['  compacted ×' + v.compact.count, C.amber]] : [])]))

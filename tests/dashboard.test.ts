@@ -1477,3 +1477,54 @@ test('a theme is picked by name, auto follows Claude Code, and anything else fal
   applyOptions({})
   expect(settings.theme).toBe('dark')
 })
+
+test('masking a long unbroken run takes linear time, and the secret next to it is still masked', async () => {
+  const t0 = Date.now()
+  redact('a'.repeat(200000))
+  redact('-'.repeat(200000))
+  redact('x'.repeat(100000) + ' API_TOKEN=abc123')
+  // it was seconds, growing with the square of the length; linear it is a few milliseconds
+  expect(Date.now() - t0).toBeLessThan(1500)
+  expect(redact('x'.repeat(100) + ' API_TOKEN=abc123 --password hunter2')).not.toMatch(/abc123|hunter2/)
+  expect(redact('MY_SERVICE_API_KEY=zzz')).toBe('MY_SERVICE_API_KEY=***')
+})
+
+test('the shell parser keeps a subshell\'s cd inside it, joins git -C to a cd, and ignores URLs', async () => {
+  expect(bashNotes('(cd /a && cat x.md); cat y.md')).toEqual([['x.md', 'read', '/a'], ['y.md', 'read']])
+  expect(bashNotes('cd /a && (cd b && cat k.md); cat z.md')).toEqual([['k.md', 'read', '/a/b'], ['z.md', 'read', '/a']])
+  expect(bashNotes('cd /a && git -C sub add x.md')).toEqual([['x.md', 'read', '/a/sub']])
+  expect(bashNotes('git -C /abs add x.md')).toEqual([['x.md', 'read', '/abs']])
+  // a URL names no local file; what curl and wget save is a save
+  expect(bashNotes('curl https://x/readme.md -o out.md')).toEqual([['out.md', 'write']])
+  expect(bashNotes('wget -O out.md https://x/a.md')).toEqual([['out.md', 'write']])
+  expect(bashNotes('curl https://x/readme.md')).toEqual([])
+  // sudo -u root runs the command after root
+  expect(bashNotes('sudo -u root tee x.md')).toEqual([['x.md', 'write']])
+  expect(bashNotes('env -u FOO cat a.md')).toEqual([['a.md', 'read']])
+})
+
+test('a permission ask that never ran is settled when the turn ends, and an unknown decision is not guessed at', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onTurnStart($, {})
+  await onToolCheck($, { tool: 'Bash', tool_use_id: 'q1' }, { decision: 'ask' }, { plugin: 'engine', tier: 'core' })
+  await onToolCheck($, { tool: 'Bash', tool_use_id: 'q2' }, { decision: 'maybe' }, { plugin: 'engine', tier: 'core' })
+  expect(snapshot(2000).gate.counts.pending).toBe(1)
+  expect(snapshot(2000).gate.cells).toHaveLength(1) // the unknown decision left no cell
+  await onTurnComplete($, { reason: 'aborted', durationMs: 1000 })
+  const g = snapshot(3000)
+  expect(g.gate.counts.pending).toBe(0)
+  expect(g.gate.counts.denied).toBe(1)
+  expect(g.receipt.denied).toBe(1)
+})
+
+test('in text mode the window bar never passes its width, however many groups there are', async () => {
+  applyOptions({})
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const v = demoState(14)
+  const mk = (id: string, frac: number) => ({ id, tokens: Math.round(frac * 200000), frac })
+  v.breakdown = { max: 200000, segs: [mk('system', 0.01), mk('mcp', 0.01), mk('memory', 0.01), mk('messages', 0.45), mk('buffer', 0.16)] }
+  const line = textRows({ Box: el('Box'), Text: el('Text') }, v, 14000).map(flat).find((l: string) => l.startsWith('window '))
+  expect((line!.match(/\u2588/g) || []).length).toBeLessThanOrEqual(24)
+})

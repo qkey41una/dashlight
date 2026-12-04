@@ -74,7 +74,9 @@ export async function scanEnv($, home, cwd, configDir) {
 
   if (cwd !== '') {
     const dir = cwd + '/.claude'
-    // A project whose .claude folder is the user's config folder counts once, as the user's
+    // Counted the way claude-hud does it (its collector.mjs): when the project's .claude folder is the
+    // user's config folder, its CLAUDE.md and rules and settings.json count once, as the user's; the
+    // two .local files are read in either case
     const own = dir !== configDir
     for (const p of [cwd + '/CLAUDE.md', cwd + '/CLAUDE.local.md', own ? dir + '/CLAUDE.md' : null, dir + '/CLAUDE.local.md']) {
       if (p !== null && (await exists($, p))) claudeMd += 1
