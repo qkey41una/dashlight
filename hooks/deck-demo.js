@@ -37,6 +37,12 @@ export function demoState(t) {
       { label: 'ctx', kind: 'ctx', values: Array.from({ length: 24 }, (_, i) => Math.round(i < 14 ? 20 + i * 3.2 : 14 + (i - 14) * 2.6)) },
       { label: '5h', kind: 'limit', values: Array.from({ length: 24 }, (_, i) => Math.round(10 + 14 * (i / 23) + Math.sin(i / 2) * 1.5)) },
     ],
+    changes: t > 9 ? { added: 84 + Math.floor(t), removed: 21, files: 3 } : null,
+    gate: {
+      cells: Array.from({ length: 30 }, (_, i) => ({ status: i % 11 === 7 ? 'approved' : i % 17 === 5 ? 'denied' : i === 29 && t % 6 < 3 ? 'pending' : 'allowed', sub: i % 5 === 3 })),
+      counts: { allowed: 24, approved: 3, pending: t % 6 < 3 ? 1 : 0, denied: 2 },
+    },
+    receipt: { live: driving, durationMs: (42 + t) * 1000, calls: 12, edits: 3, errors: t >= 10.5 ? 1 : 0, spawns: 1, added: 45, removed: 12, denied: 0, cost: 0.31 },
     cache: { ratio: 94, warm: true, leftMs: (4 * 60 - (t % 30) * 8) * 1000 },
     env: { claudeMd: 2, rules: 3, mcp: 4, hooks: 16, unreadable: false },
     tools: {

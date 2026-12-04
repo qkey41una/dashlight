@@ -27,6 +27,10 @@ let toolSeq = 0
 let lastLayout = null
 const IDLE_STOP_MS = 600000
 
+function freshTurn() {
+  return { edits: 0, errors: 0, errorStreak: 0, calls: 0, startedAt: null, costAtStart: null, spawns: 0, added: 0, removed: 0, denied: 0 }
+}
+
 function freshState() {
   return {
     model: '',
@@ -47,6 +51,9 @@ function freshState() {
     forecast: new Map(),
     alertArmed: new Map(),
     trends: { ctx: [], limit5: [] },
+    changes: { added: 0, removed: 0, files: new Set() },
+    gate: [],
+    receipt: null,
     tools: { counts: new Map(), running: new Map() },
     todos: null,
     docs: [],
@@ -66,7 +73,7 @@ function freshState() {
     agents: [],
     log: [],
     prompt: '',
-    turn: { edits: 0, errors: 0, errorStreak: 0, calls: 0 },
+    turn: freshTurn(),
   }
 }
 
@@ -300,7 +307,10 @@ export async function onTurnStart($, e) {
   if (e.agentId !== undefined) return
   const now = await $.clock.now()
   state.main = { status: 'planning', task: 'new task received · planning', doneAt: 0 }
-  state.turn = { edits: 0, errors: 0, errorStreak: 0, calls: 0 }
+  state.turn = freshTurn()
+  state.turn.startedAt = now
+  state.turn.costAtStart = state.cost
+  state.receipt = null
   state.advisor.chips.forEach((c) => {
     c.lit = false
     c.done = false
@@ -362,6 +372,23 @@ export async function onToolStart($, e) {
   await touch($)
 }
 
+// Lines added and removed by an Edit or a Write, read from the patch the tool reports. Nothing for a
+// call that was held back (`staged`: the file is unchanged), and nothing for tools that report no patch.
+export function patchLines(tool, out) {
+  if ((tool !== 'Edit' && tool !== 'Write') || !out || typeof out !== 'object' || out.staged === true) return null
+  let added = 0
+  let removed = 0
+  for (const hunk of Array.isArray(out.structuredPatch) ? out.structuredPatch : []) {
+    for (const line of Array.isArray(hunk.lines) ? hunk.lines : []) {
+      if (line.startsWith('+')) added += 1
+      else if (line.startsWith('-')) removed += 1
+    }
+  }
+  // A new file may report no patch: every line of it is an addition
+  if (added === 0 && removed === 0 && tool === 'Write' && out.type === 'create' && typeof out.content === 'string' && out.content !== '') added = out.content.replace(/\n$/, '').split('\n').length
+  return { added, removed, file: typeof out.filePath === 'string' ? out.filePath : null }
+}
+
 // The call finished (or threw: `result` is undefined then)
 export async function onToolEnd($, e, result) {
   const now = await $.clock.now()
@@ -369,6 +396,23 @@ export async function onToolEnd($, e, result) {
   const failed = result === undefined || (!denied && result && result.isError === true)
   const text = describe(e)
   const edit = !denied && !failed && EDIT_TOOLS.has(e.tool)
+  // Code changed, by anyone in the session: files change whichever agent edited them
+  if (!denied && !failed) {
+    const lines = patchLines(e.tool, result && result.result)
+    if (lines && (lines.added > 0 || lines.removed > 0)) {
+      state.changes.added += lines.added
+      state.changes.removed += lines.removed
+      if (lines.file) state.changes.files.add(lines.file)
+      state.turn.added += lines.added
+      state.turn.removed += lines.removed
+    }
+  }
+  // A permission check that put the call to someone is settled now: it ran, or it did not
+  const cell = state.gate.find((c) => c.id === e.tool_use_id)
+  if (cell && cell.status === 'pending') {
+    cell.status = denied ? 'refused' : 'approved'
+    if (denied) state.turn.denied += 1
+  }
   if (e.agentId === undefined) {
     if (e.tool_use_id) state.tools.running.delete(e.tool_use_id)
     else {
@@ -449,6 +493,7 @@ export async function onAgentSpawn($, e, started) {
   const model = prettyModel(started.model || e.model || '')
   const kind = kindOf(started.model || '', e.subagentType || '')
   const type = String(e.subagentType || 'agent')
+  state.turn.spawns += 1
   state.agents.push({
     id: started.agentId,
     kind,
@@ -489,6 +534,9 @@ export async function onTurnComplete($, e) {
         }
       }
     }
+    // The receipt for the turn that just ended; its cost is worked out when drawn, since the
+    // session's figure often arrives after the turn is complete
+    if (state.turn.startedAt !== null) state.receipt = { ...state.turn, durationMs: Number.isFinite(e.durationMs) ? e.durationMs : now - state.turn.startedAt }
     state.main = { status: 'done', task: e.reason === 'answer' ? 'finished · ' + Math.round((e.durationMs || 0) / 1000) + 's' : e.reason ? String(e.reason) : 'stopped', doneAt: now }
     await touch($)
     // Settle to idle after the card's 6 seconds even if nothing else happens
@@ -620,6 +668,19 @@ export async function onMeasure($, e) {
   await touch($)
 }
 
+// A permission check on one of the model's own calls: allowed by a rule, put to someone (an `ask`,
+// settled when the call finishes), or refused. Checks that plugins raise themselves, and queries with
+// no call behind them, are not the model's calls and are left out.
+export async function onToolCheck($, e, verdict, origin) {
+  if (!e.tool_use_id || !verdict || !verdict.decision) return
+  if (origin && origin.plugin !== 'engine') return
+  const status = verdict.decision === 'allow' ? 'allowed' : verdict.decision === 'ask' ? 'pending' : 'denied'
+  state.gate.push({ id: e.tool_use_id, tool: e.tool, decision: verdict.decision, status, sub: e.agentId !== undefined })
+  if (state.gate.length > 60) state.gate.shift()
+  if (status === 'denied') state.turn.denied += 1
+  await touch($)
+}
+
 // A server-side advisor consult shows only in the assistant's rows: its text is
 // encrypted, so the dashboard counts and times it but cannot show what it said.
 export async function onAppend($, e) {
@@ -653,6 +714,41 @@ export async function onAppend($, e) {
 }
 
 // ---------------------------------------------------------------- the view
+
+// The session's code changes so far: lines added and removed, and how many files
+function changesView(st) {
+  const c = st.changes
+  return c.added + c.removed > 0 ? { added: c.added, removed: c.removed, files: c.files.size } : null
+}
+
+// The last permission checks as cells, with a count of each kind
+function gateView(st) {
+  if (st.gate.length === 0) return null
+  const counts = { allowed: 0, approved: 0, pending: 0, denied: 0 }
+  for (const c of st.gate) counts[c.status === 'refused' ? 'denied' : c.status] += 1
+  return { cells: st.gate.slice(-40).map((c) => ({ status: c.status === 'refused' ? 'denied' : c.status, sub: c.sub })), counts }
+}
+
+// The turn: live while it runs, the receipt once it has ended, until the next one starts. Its cost is
+// what the session's figure has risen by since the turn began, and nothing at all with no ledger.
+function receiptView(st, now) {
+  const t = st.receipt || st.turn
+  if (t.startedAt === null) return null
+  const live = st.receipt === null
+  const cost = st.cost !== null && t.costAtStart !== null ? Math.max(0, st.cost - t.costAtStart) : null
+  return {
+    live,
+    durationMs: live ? now - t.startedAt : t.durationMs,
+    calls: t.calls,
+    edits: t.edits,
+    errors: t.errors,
+    spawns: t.spawns,
+    added: t.added,
+    removed: t.removed,
+    denied: t.denied,
+    cost,
+  }
+}
 
 // The small lines: context and the 5 hour window over the last hour
 function trendsView(st, now) {
@@ -707,6 +803,9 @@ export function viewOf(st, now) {
     }),
     cache: cacheView(st, now),
     trends: trendsView(st, now),
+    changes: changesView(st),
+    gate: gateView(st),
+    receipt: receiptView(st, now),
     env: st.env,
     tools: { counts, running: Array.from(st.tools.running.values()).sort((a, b) => a.at - b.at) },
     todos: st.todos,
@@ -972,6 +1071,10 @@ export function bandPieces(v) {
   if (cache) {
     sep()
     pieces.push(['cache ', C.dim], [cache.n, cache.tone === 'ok' ? C.green : cache.tone === 'warn' ? C.amber : C.dim, true])
+  }
+  if (f.changes && v.changes) {
+    sep()
+    pieces.push(['+' + v.changes.added, C.green, true], [' -' + v.changes.removed, C.red, true])
   }
   if (v.elapsedMs !== null && v.elapsedMs !== undefined) {
     sep()

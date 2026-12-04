@@ -20,6 +20,7 @@ import {
   isDenied,
   onToolStart,
   onToolEnd,
+  onToolCheck,
   onDoc,
   setSession,
   setEnv,
@@ -192,6 +193,18 @@ export function register(on, options) {
       }
     }
     return result
+  })
+
+  // The permission verdict on each call, watched and passed on unchanged. Never a guard: an error
+  // here is swallowed, so the engine's own verdict always stands.
+  on('tool.check', async ($, e, next) => {
+    const verdict = await next(e)
+    try {
+      await onToolCheck($, e, verdict, next.origin)
+    } catch (err) {
+      // display only
+    }
+    return verdict
   })
 
   on('turn.start', async ($, e, next) => {

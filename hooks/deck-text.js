@@ -2,7 +2,7 @@
 // asks for it). It draws the same view as the picture, with the same colours and switches, using
 // only Box and Text, so it works anywhere Claude Code does.
 import { COLORS, settings, hex } from './settings.js'
-import { shortSpan, cachePill, trendScale } from './deck-img.js'
+import { shortSpan, cachePill, trendScale, turnPieces } from './deck-img.js'
 
 const C = COLORS
 
@@ -69,6 +69,18 @@ export function textRows(els, v, now) {
     for (const t of v.tools.running.slice(0, 2)) pieces.push(['◐ ' + t.name + (t.detail ? ' ' + t.detail : '') + '  ', C.orange])
     for (const t of v.tools.counts) pieces.push([(t.fail > 0 && t.ok === 0 ? '✗ ' : '✓ ') + t.name + ' ×' + (t.ok + t.fail) + '  ', t.fail > 0 && t.ok === 0 ? C.red : C.green])
     out.push(row(pieces))
+  }
+  if (f.receipt && v.receipt) {
+    const p = turnPieces(v.receipt, v.changes)
+    out.push(row([[(v.receipt.live ? 'turn ' : 'last '), C.dim], ...p.main, ...(p.total ? [['  ', C.dim], ...p.total] : [])]))
+  }
+  if (f.gate && v.gate) {
+    const g = v.gate
+    const mark = { allowed: ['\u25aa', C.green], approved: ['\u25aa', C.blue], pending: ['\u25aa', C.amber], denied: ['\u25aa', C.red] }
+    const pieces3 = []
+    pieces3.push(['gate ', C.dim], ...g.cells.slice(-30).map((c) => mark[c.status] || mark.allowed))
+    for (const k of ['allowed', 'approved', 'pending', 'denied']) if (g.counts[k] > 0) pieces3.push([' ' + k + ' ' + g.counts[k], mark[k][1]])
+    out.push(row(pieces3))
   }
   if (f.trends && v.trends && v.trends.length > 0) {
     const pieces = []

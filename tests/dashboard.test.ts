@@ -58,11 +58,11 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
-import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale } from '../hooks/deck-img.js'
+import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces } from '../hooks/deck-img.js'
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
@@ -1064,4 +1064,134 @@ test('a file read after a cd is listed under the folder the command moved to', {
   // /work/docs/guide.md, not /work/guide.md
   expect(await ui.find({ type: 'Text', text: /docs\/guide\.md/ })).toBeDefined()
   await ui.unmount()
+})
+
+test('lines changed are counted from the patch the tool reports, and from nothing else', async () => {
+  const patch = [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 4, lines: [' keep', '-old a', '-old b', '+new a', '+new b', '+new c', ' keep'] }]
+  expect(patchLines('Edit', { filePath: '/a.ts', structuredPatch: patch })).toEqual({ added: 3, removed: 2, file: '/a.ts' })
+  // a new file with no patch: every line is an addition
+  expect(patchLines('Write', { type: 'create', filePath: '/n.ts', content: 'a\nb\nc\n', structuredPatch: [] })).toEqual({ added: 3, removed: 0, file: '/n.ts' })
+  // held back, other tools and junk count for nothing
+  expect(patchLines('Edit', { staged: true, structuredPatch: patch })).toBe(null)
+  expect(patchLines('MultiEdit', { structuredPatch: patch })).toBe(null)
+  expect(patchLines('Edit', undefined)).toBe(null)
+  expect(patchLines('Edit', { structuredPatch: 'nope' })).toEqual({ added: 0, removed: 0, file: null })
+})
+
+test('edits add to the session total and the turn, a failed or denied one adds nothing', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onTurnStart($, {})
+  const out = (lines: string[]) => ({ result: { filePath: '/a.ts', structuredPatch: [{ lines }] } })
+  await onToolStart($, { tool: 'Edit', tool_use_id: 'e1' })
+  await onToolEnd($, { tool: 'Edit', tool_use_id: 'e1' }, out(['+x', '+y', '-z']))
+  await onToolStart($, { tool: 'Edit', tool_use_id: 'e2' })
+  await onToolEnd($, { tool: 'Edit', tool_use_id: 'e2' }, { ...out(['+nope']), isError: true })
+  await onToolStart($, { tool: 'Edit', tool_use_id: 'e3' })
+  await onToolEnd($, { tool: 'Edit', tool_use_id: 'e3' }, { deny: 'no' })
+  const v = snapshot(2000)
+  expect(v.changes).toEqual({ added: 2, removed: 1, files: 1 })
+  expect(v.receipt.added).toBe(2)
+  resetDeck()
+  expect(snapshot(2000).changes).toBe(null)
+})
+
+test('only the model\'s own checks make a cell, and an ask is settled when the call finishes', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onToolCheck($, { tool: 'Bash', tool_use_id: 't1' }, { decision: 'allow' }, { plugin: 'engine', tier: 'core' })
+  await onToolCheck($, { tool: 'Bash', tool_use_id: 't2' }, { decision: 'ask' }, { plugin: 'engine', tier: 'core' })
+  await onToolCheck($, { tool: 'Bash', tool_use_id: 't3' }, { decision: 'deny' }, { plugin: 'engine', tier: 'core' })
+  // a query with no call behind it, and a check some plugin raised, leave nothing
+  await onToolCheck($, { tool: 'Read' }, { decision: 'allow' }, undefined)
+  await onToolCheck($, { tool: 'Read', tool_use_id: 't4' }, { decision: 'allow' }, { plugin: 'some-mod', tier: 'user' })
+  await onToolCheck($, { tool: 'Read', tool_use_id: 't5' }, undefined, undefined)
+  let g = snapshot(2000).gate
+  expect(g.cells.map((c: any) => c.status)).toEqual(['allowed', 'pending', 'denied'])
+  await onToolStart($, { tool: 'Bash', tool_use_id: 't2' })
+  await onToolEnd($, { tool: 'Bash', tool_use_id: 't2' }, { result: 'ok' })
+  g = snapshot(2000).gate
+  expect(g.cells.map((c: any) => c.status)).toEqual(['allowed', 'approved', 'denied'])
+  expect(g.counts).toEqual({ allowed: 1, approved: 1, pending: 0, denied: 1 })
+  // an ask the person refused
+  await onToolCheck($, { tool: 'Bash', tool_use_id: 't6' }, { decision: 'ask' }, { plugin: 'engine', tier: 'core' })
+  await onToolEnd($, { tool: 'Bash', tool_use_id: 't6' }, { deny: 'refused' })
+  expect(snapshot(2000).gate.counts.denied).toBe(2)
+})
+
+test('the permission strip keeps the last 60 checks', async () => {
+  resetDeck()
+  const $ = fake$()
+  for (let i = 0; i < 80; i++) await onToolCheck($, { tool: 'Read', tool_use_id: 'c' + i }, { decision: 'allow' }, undefined)
+  expect(snapshot(2000).gate.cells.length).toBeLessThanOrEqual(40)
+})
+
+test('the turn is live while it runs, a receipt once it ends, and its cost is what the session rose by', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onMeasure($, measure(10, [], { cost: { usd: 1.0 } }))
+  await onTurnStart($, {})
+  $.tick(5000)
+  const live = snapshot(6000).receipt
+  expect(live.live).toBe(true)
+  expect(live.durationMs).toBe(5000)
+  await onTurnComplete($, { reason: 'answer', durationMs: 42000 })
+  // the cost figure arrives after the turn is complete
+  await onMeasure($, measure(12, [], { cost: { usd: 1.31 } }))
+  const done = snapshot(60000).receipt
+  expect(done.live).toBe(false)
+  expect(done.durationMs).toBe(42000)
+  expect(Math.round(done.cost * 100)).toBe(31)
+  // the next turn starts afresh, and with no cost ledger there is no cost at all
+  resetDeck()
+  await onTurnStart($, {})
+  expect(snapshot(2000).receipt.cost).toBe(null)
+  resetDeck()
+  expect(snapshot(2000).receipt).toBe(null)
+})
+
+test('the turn row says what happened, drops the session total first, and each part has a switch', async () => {
+  applyOptions({})
+  const r = { live: false, durationMs: 42000, calls: 12, edits: 3, errors: 1, spawns: 1, added: 45, removed: 12, denied: 2, cost: 0.31 }
+  const p = turnPieces(r, { added: 120, removed: 34, files: 4 })
+  const main = p.main.map((x: any) => x[0]).join('')
+  expect(main).toBe('42s 12 tools · 3 edits +45 -12 · 1 err · 2 denied · 1 agent · $0.31')
+  expect(p.total.map((x: any) => x[0]).join('')).toBe('\u03a3 +120 -34 4 files')
+  applyOptions({ show_changes: false })
+  expect(turnPieces(r, { added: 1, removed: 1, files: 1 }).total).toBe(null)
+  applyOptions({})
+  const row = (o: any) => drawDeckImage(demoState(14), 14000, 50, 60, o).rows
+  const all = row({})
+  applyOptions({ show_receipt: false })
+  const noReceipt = row({})
+  applyOptions({ show_gate: false })
+  const noGate = row({})
+  applyOptions({})
+  // each switch takes away its own row (applyOptions resets what it is not given)
+  expect(all).toBeGreaterThan(noReceipt)
+  expect(all).toBeGreaterThan(noGate)
+})
+
+test('the text version shows the turn and the permission strip, and the band shows lines changed', async () => {
+  applyOptions({})
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const els = { Box: el('Box'), Text: el('Text') }
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const text = textRows(els, demoState(14), 14000).map(flat).join('\n')
+  expect(text).toMatch(/last 42s|turn 56s/)
+  expect(text).toMatch(/gate .*allowed 24/)
+  const band = bandPieces({ ...demoState(14), tools: null }).map((x: any) => x[0]).join('')
+  expect(band).toMatch(/\+9\d -21/)
+  applyOptions({ show_changes: false })
+  expect(bandPieces(demoState(14)).map((x: any) => x[0]).join('')).not.toMatch(/-21/)
+  applyOptions({})
+})
+
+test('a tool.check seen by the mod is passed on unchanged, and a query leaves no cell', async ($, on) => {
+  mock.clock(on)
+  on('tool.check', () => ({ decision: 'ask', reason: 'engine says ask' }))
+  const verdict = await $.tool.check({ tool: 'Bash', input: { command: 'ls' } })
+  expect(verdict.decision).toBe('ask')
+  expect(verdict.reason).toBe('engine says ask')
+  expect(snapshot(2000).gate).toBe(null)
 })

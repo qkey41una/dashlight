@@ -89,6 +89,12 @@ function banner(img, x, y, S) {
   return top - y
 }
 
+// "42s" under a minute, then as shortSpan: for a turn's length
+export function spanText(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return ''
+  return ms < 60000 ? Math.max(1, Math.round(ms / 1000)) + 's' : shortSpan(ms)
+}
+
 // "1h05m", "23m", "4d"
 export function shortSpan(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return ''
@@ -154,6 +160,36 @@ function pillFlow(img, x, y, width, items, draw, maxRows) {
 }
 
 // ------------------------------------------------------------------ the HUD block
+
+// What the turn row says: the turn's own figures, and the session's code change for the right end
+export function turnPieces(r, changes) {
+  const C2 = C
+  const main = []
+  // the separator belongs to the piece after it, so a cut never leaves one dangling at the end
+  const add = (t, color, bold) => main.push([' \u00b7 ' + t, color, bold])
+  main.push([spanText(r.durationMs) || '0s', C2.text, true])
+  main.push([' ' + r.calls + ' tools', C2.soft])
+  if (r.edits > 0) {
+    add(r.edits + ' edit' + (r.edits === 1 ? '' : 's'), C2.soft)
+  }
+  if (r.added + r.removed > 0) {
+    main.push([' +' + r.added, C2.green, true], [' -' + r.removed, C2.red, true])
+  }
+  if (r.errors > 0) {
+    add(r.errors + ' err', C2.red)
+  }
+  if (r.denied > 0) {
+    add(r.denied + ' denied', C2.red)
+  }
+  if (r.spawns > 0) {
+    add(r.spawns + ' agent' + (r.spawns === 1 ? '' : 's'), C2.soft)
+  }
+  if (r.cost !== null && r.cost >= 0.005) {
+    add('$' + r.cost.toFixed(2), C2.text)
+  }
+  const total = settings.features.changes && changes ? [['\u03a3 ', C2.dim], ['+' + changes.added, C2.green, true], [' -' + changes.removed, C2.red, true], [' ' + changes.files + (changes.files === 1 ? ' file' : ' files'), C2.dim]] : null
+  return { main, total }
+}
 
 // Each row is { p: priority (0 always kept), h: height in rows, draw(img, x, y, w) }
 function hudRows(view, now) {
@@ -272,6 +308,35 @@ function hudRows(view, now) {
     })
   }
 
+  // The turn: live while it runs, the receipt once it ends. The session's code change is at the right
+  // end and is the first piece to go when the row is too narrow.
+  if (settings.features.receipt && view.receipt) {
+    rows.push({
+      p: 1,
+      h: 1,
+      draw(img, x, y, w) {
+        const pieces = turnPieces(view.receipt, view.changes)
+        text(img, view.receipt.live ? 'turn' : 'last', x, y, C.dim)
+        let cx = x + 5 * CW
+        for (const [t, color, bold] of pieces.main) {
+          if (cx + textWidth(t) > x + w) break
+          text(img, t, cx, y, color, 1, bold)
+          cx += textWidth(t)
+        }
+        if (pieces.total) {
+          const tw = textWidth(pieces.total.map((p) => p[0]).join(''))
+          if (cx + 2 * CW + tw <= x + w) {
+            let tx = x + w - tw
+            for (const [t, color, bold] of pieces.total) {
+              text(img, t, tx, y, color, 1, bold)
+              tx += textWidth(t)
+            }
+          }
+        }
+      },
+    })
+  }
+
   // Todos: the task in progress, and how far through the list
   if (settings.features.todos && view.todos && view.todos.total > 0) {
     rows.push({
@@ -286,6 +351,36 @@ function hudRows(view, now) {
       },
     })
   }
+  // Permission checks, one small cell each: green allowed by a rule, blue asked and approved, amber
+  // waiting for an answer, red denied. Cells from a subagent are fainter.
+  if (settings.features.gate && view.gate) {
+    rows.push({
+      p: 2,
+      h: 1,
+      draw(img, x, y, w) {
+        const g = view.gate
+        const kinds = [['allowed', C.green], ['approved', C.blue], ['pending', C.amber], ['denied', C.red]].filter(([k]) => g.counts[k] > 0)
+        const statW = kinds.reduce((s, [k]) => s + 16 + textWidth(String(g.counts[k])) + 8, 0)
+        text(img, 'gate', x, y, C.dim)
+        const x0 = x + 5 * CW
+        const room = Math.max(0, w - 5 * CW - statW - 8)
+        const maxCells = Math.floor(room / 12)
+        for (const [i, cell] of g.cells.slice(-maxCells).entries()) {
+          const color = cell.status === 'allowed' ? C.green : cell.status === 'approved' ? C.blue : cell.status === 'pending' ? C.amber : C.red
+          const pulse = cell.status === 'pending' ? 0.55 + 0.45 * Math.sin(now / 300) : 1
+          roundRect(img, x0 + i * 12, y + 5, 9, 12, 2.5, { fill: color, fillAlpha: (cell.sub ? 0.4 : 0.9) * pulse })
+        }
+        let sx = x + w - statW
+        for (const [k, color] of kinds) {
+          disc(img, sx + 5, y + CH / 2, 4, color, 0.9)
+          const n = String(g.counts[k])
+          text(img, n, sx + 14, y, C.soft)
+          sx += 16 + textWidth(n) + 8
+        }
+      },
+    })
+  }
+
   // Trends: context and the 5 hour window over the last hour, as small lines. The last row of the
   // block, so it is the first to go when the pane is short.
   const trends = settings.features.trends ? view.trends || [] : []

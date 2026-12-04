@@ -1,6 +1,6 @@
 {
   "name": "dashlight",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "dashlight: a live dashboard for Claude Code. Model, context, plan limits, tools, todos, agents and the markdown files Claude reads, in one panel",
   "license": "MIT",
   "author": {
@@ -103,10 +103,28 @@
       "description": "Bash x17, Read x2 and the tool running now",
       "default": true
     },
+    "show_receipt": {
+      "type": "boolean",
+      "title": "Show the turn summary",
+      "description": "How long the turn took, how many tools, edits and errors, and what it cost: live while it runs, the receipt once it ends",
+      "default": true
+    },
+    "show_changes": {
+      "type": "boolean",
+      "title": "Show lines changed",
+      "description": "Lines added and removed by edits in this session, counted from the patches Claude Code reports",
+      "default": true
+    },
     "show_todos": {
       "type": "boolean",
       "title": "Show todo progress",
       "description": "The task in progress and how far through the list",
+      "default": true
+    },
+    "show_gate": {
+      "type": "boolean",
+      "title": "Show permission checks",
+      "description": "One small cell for each check: allowed by a rule, asked and approved, waiting, or denied",
       "default": true
     },
     "show_git": {
