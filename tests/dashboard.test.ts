@@ -58,7 +58,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -1349,4 +1349,48 @@ test('the window bar is drawn, switchable, and the text version names the groups
   const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
   const text = textRows({ Box: el('Box'), Text: el('Text') }, demoState(14), 14000).map(flat).join('\n')
   expect(text).toMatch(/window .*messages \d+k/)
+})
+
+test('only a compaction that really ran is counted: not a precompute, a skip or a subagent\'s own', async () => {
+  resetDeck()
+  const $ = fake$()
+  const ran = { messages: [], tokensBefore: 160000, tokensAfter: 34000 }
+  await onCompact($, { trigger: 'precompute', messages: [] }, ran) // computed ahead, installs nothing
+  await onCompact($, { trigger: 'auto', messages: [] }, { skip: 'vetoed' })
+  await onCompact($, { trigger: 'auto', agentId: 'a1', messages: [] }, ran)
+  await onCompact($, { trigger: 'auto', messages: [] }, undefined)
+  expect(snapshot(2000).compact).toBe(null)
+  await onCompact($, { trigger: 'auto', messages: [] }, ran)
+  $.tick(5 * 60000)
+  await onCompact($, { trigger: 'manual', messages: [] }, { messages: [] })
+  const c = snapshot(1000 + 5 * 60000 + 100).compact
+  expect(c.count).toBe(2)
+  expect(c.trigger).toBe('manual')
+  resetDeck()
+  expect(snapshot(2000).compact).toBe(null)
+})
+
+test('a compaction shows as a tick on the context line, where it fell', async () => {
+  resetDeck()
+  const $ = fake$()
+  // ten minutes of readings, a compaction at the halfway point
+  for (let i = 0; i <= 30; i++) {
+    await onMeasure($, measure(i < 15 ? 20 + i * 3 : 15 + (i - 15) * 2))
+    if (i === 15) await onCompact($, { trigger: 'auto', messages: [] }, { messages: [] })
+    $.tick(20000)
+  }
+  const ctx = snapshot(1000 + 31 * 20000).trends.find((t: any) => t.label === 'ctx')
+  expect(ctx.marks).toHaveLength(1)
+  expect(ctx.marks[0]).toBeGreaterThan(0.4)
+  expect(ctx.marks[0]).toBeLessThan(0.6)
+})
+
+test('the window row names the compaction and keeps the in-use groups ahead of the reserved buffer', async () => {
+  applyOptions({})
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const text = textRows({ Box: el('Box'), Text: el('Text') }, demoState(20), 20000).map(flat).join('\n')
+  expect(text).toContain('compacted ×1')
+  expect(() => drawDeckImage(demoState(20), 20000, 64, 60, {})).not.toThrow()
+  expect(demoState(5).compact).toBe(null)
 })

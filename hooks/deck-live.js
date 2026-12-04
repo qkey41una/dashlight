@@ -60,6 +60,7 @@ function freshState() {
     changes: { added: 0, removed: 0, files: new Set() },
     breakdown: null,
     breakdownAt: 0,
+    compactions: [],
     gate: [],
     receipt: null,
     tools: { counts: new Map(), running: new Map() },
@@ -649,6 +650,25 @@ function checkAlerts($) {
   }
 }
 
+// A compaction of the main conversation that really ran. `precompute` computes a summary ahead of time
+// and installs nothing; a skipped one changed nothing; a subagent's own compaction is not the session's.
+export async function onCompact($, e, result) {
+  if (!e || e.trigger === 'precompute' || e.agentId !== undefined) return
+  if (!result || result.skip !== undefined || !Array.isArray(result.messages)) return
+  const now = await $.clock.now()
+  state.compactions.push({ at: now, trigger: e.trigger, before: result.tokensBefore ?? null, after: result.tokensAfter ?? null })
+  if (state.compactions.length > 20) state.compactions.shift()
+  await touch($)
+}
+
+// How many times, and the last one: when, why, and the size before and after
+function compactView(st, now) {
+  const list = st.compactions
+  if (list.length === 0) return null
+  const last = list[list.length - 1]
+  return { count: list.length, agoMs: now - last.at, trigger: last.trigger, before: last.before, after: last.after }
+}
+
 // What /context lists, as five groups for the picture. The groups, not the engine's own rows, so a row
 // this build does not know still lands somewhere sensible.
 const MIX_GROUPS = ['system', 'mcp', 'memory', 'messages', 'buffer']
@@ -815,7 +835,13 @@ function receiptView(st, now) {
 function trendsView(st, now) {
   const out = []
   const ctx = resampleTrend(st.trends.ctx, now)
-  if (ctx) out.push({ label: 'ctx', values: ctx, kind: 'ctx' })
+  if (ctx) {
+    // where the compactions fall along the line, 0 at its start and 1 at now
+    const from = st.trends.ctx[0].t
+    const span = Math.max(1, now - from)
+    const marks = st.compactions.map((c) => (c.at - from) / span).filter((m) => m >= 0 && m <= 1)
+    out.push({ label: 'ctx', values: ctx, kind: 'ctx', marks })
+  }
   const five = resampleTrend(st.trends.limit5, now)
   if (five) out.push({ label: '5h', values: five, kind: 'limit' })
   return out
@@ -865,6 +891,7 @@ export function viewOf(st, now) {
     cache: cacheView(st, now),
     trends: trendsView(st, now),
     breakdown: breakdownView(st),
+    compact: compactView(st, now),
     changes: changesView(st),
     gate: gateView(st),
     receipt: receiptView(st, now),

@@ -78,16 +78,25 @@ function mixRow(img, x, y, w, b) {
   for (const s of b.segs) if (s.id !== 'buffer') drawSeg(s, false)
   const buf = b.segs.find((s) => s.id === 'buffer')
   if (buf) drawSeg(buf, true)
-  // the legend: the biggest groups first, as many as fit
+  // the legend: the biggest groups first, as many as fit; a compaction note, once there is one, keeps its
+  // place at the right end and the legend gives way
+  let note = ''
+  if (b.compact) {
+    const c = b.compact
+    note = 'compacted ×' + c.count + (c.agoMs >= 60000 ? ' · ' + shortSpan(c.agoMs) + ' ago' : ' · just now')
+  }
+  const legendEnd = x + w - (note ? textWidth(note) + 16 : 0)
   let lx = bx
   const ly = y + CH
-  for (const s of [...b.segs].sort((p, q) => q.tokens - p.tokens)) {
+  // what is in use first, biggest first; the reserved buffer is not in use, so it comes last
+  for (const s of [...b.segs].sort((p, q) => (p.id === 'buffer') - (q.id === 'buffer') || q.tokens - p.tokens)) {
     const t = MIX_LABEL[s.id] + ' ' + kilo(s.tokens)
-    if (lx + 14 + textWidth(t) > x + w) break
+    if (lx + 14 + textWidth(t) > legendEnd) break
     disc(img, lx + 4, ly + CH / 2 - 1, 3.5, groupColor(s.id), s.id === 'buffer' ? 0.5 : 1)
     text(img, t, lx + 12, ly, C.soft)
     lx += 12 + textWidth(t) + 12
   }
+  if (note) text(img, note, x + w - textWidth(note), ly, C.amber, 0.9)
 }
 
 // One meter: label, gauge, an optional trend line, then two right-aligned columns (the figure, and what
@@ -340,7 +349,7 @@ function hudRows(view, now) {
       p: 1,
       h: 2,
       draw(img, x, y, w) {
-        mixRow(img, x, y, w, view.breakdown)
+        mixRow(img, x, y, w, { ...view.breakdown, compact: view.compact })
       },
     })
   }
@@ -533,6 +542,12 @@ function sparkline(img, x, y, w, t) {
     }
   }
   for (let i = 1; i < pts.length; i++) strokeLine(img, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], color, 0.95, 1.4)
+  // a compaction: a faint tick where it fell, with a small dot at the top
+  for (const m of t.marks || []) {
+    const mx = Math.round(x0 + sw * m)
+    for (let yy = top - 1; yy < top + h + 1; yy++) blend(img, mx, yy, C.amber, 0.55)
+    disc(img, mx, top - 1, 1.6, C.amber, 0.95)
+  }
   const [lx, ly] = pts[pts.length - 1]
   disc(img, lx, ly, 2.4, color, 1, 4, 0.3)
 }

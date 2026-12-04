@@ -95,13 +95,14 @@ export function demoState(t) {
     ],
     // a climb with a compaction in the middle, so the line has something to show
     trends: [
-      { label: 'ctx', kind: 'ctx', values: Array.from({ length: 24 }, (_, i) => Math.round(i < 14 ? 20 + i * 3.2 : 14 + (i - 14) * 2.6)) },
+      { label: 'ctx', kind: 'ctx', marks: [13.5 / 23], values: Array.from({ length: 24 }, (_, i) => Math.round(i < 14 ? 20 + i * 3.2 : 14 + (i - 14) * 2.6)) },
       { label: '5h', kind: 'limit', values: Array.from({ length: 24 }, (_, i) => Math.round(10 + 14 * (i / 23) + Math.sin(i / 2) * 1.5)) },
     ],
     changes: demoChanges(t),
     gate: demoGate(t),
     receipt: demoReceipt(t, cost),
     breakdown: demoBreakdown(ctx),
+    compact: t > 13.5 ? { count: 1, agoMs: Math.round((t - 13.5) * 60000), trigger: 'auto', before: 160000, after: 34000 } : null,
     cache: { ratio: 94, warm: true, leftMs: (4 * 60 - (t % 30) * 8) * 1000 },
     env: { claudeMd: 2, rules: 3, mcp: 4, hooks: 16, unreadable: false },
     tools: {

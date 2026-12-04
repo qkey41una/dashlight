@@ -77,7 +77,7 @@ export function textRows(els, v, now) {
     for (const s of b.segs) bar.push([('\u2588').repeat(Math.max(1, Math.round(s.frac * cells))), groupColor(s.id)])
     const kilo = (n) => (n >= 1000000 ? Math.round(n / 100000) / 10 + 'M' : Math.round(n / 1000) + 'k')
     const top = [...b.segs].sort((p, q) => q.tokens - p.tokens).slice(0, 3).map((s) => [' ' + MIX_LABEL[s.id] + ' ' + kilo(s.tokens), groupColor(s.id)])
-    out.push(row([['window ', C.dim], ...bar, ...top]))
+    out.push(row([['window ', C.dim], ...bar, ...top, ...(v.compact ? [['  compacted ×' + v.compact.count, C.amber]] : [])]))
   }
   if (f.receipt && v.receipt) {
     const p = turnPieces(v.receipt, v.changes)

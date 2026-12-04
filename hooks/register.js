@@ -21,6 +21,7 @@ import {
   onToolStart,
   onToolEnd,
   onToolCheck,
+  onCompact,
   onDoc,
   setSession,
   setEnv,
@@ -205,6 +206,17 @@ export function register(on, options) {
       // display only
     }
     return verdict
+  })
+
+  // Compactions of the conversation, watched and passed on unchanged
+  on('session.compact', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      await onCompact($, e, result)
+    } catch (err) {
+      // display only
+    }
+    return result
   })
 
   on('turn.start', async ($, e, next) => {
