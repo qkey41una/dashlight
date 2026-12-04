@@ -12,6 +12,7 @@ A Claude Code mod that draws a live dashboard in a pane. It only watches: it nev
 - `/deck` opens the dashboard beside or above the prompt.
 - `/deck-full` uses the whole window.
 - `/deck-demo` plays a 34 second scripted run, marked DEMO, to check the look and the animation.
+- `/deck-info` reports the pane's width and height, where it is seated, and what the dashboard was drawn with. Use it when the dashboard looks too wide, too narrow or cut off.
 
 ## What it shows
 

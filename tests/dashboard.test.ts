@@ -596,3 +596,15 @@ test('without the setting the dashboard asks for 64 columns', async ($, on) => {
   await $.command.run({ command: 'deck', args: '' })
   expect(seen[0].columns).toBe(64)
 })
+
+test('/deck-info says it has not been drawn, then reports the pane it was drawn in', { options: { renderer: 'text' } }, async ($, on) => {
+  mock.clock(on)
+  const before = await $.command.run({ command: 'deck-info', args: '' })
+  expect(before.text).toContain('not been drawn')
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  const after = await $.command.run({ command: 'deck-info', args: '' })
+  expect(after.text).toContain('100 columns')
+  expect(after.text).toContain('text renderer')
+  expect(after.text).toContain('asked for 64 columns')
+  await ui.unmount()
+})

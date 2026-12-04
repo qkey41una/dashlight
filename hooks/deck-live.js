@@ -22,6 +22,7 @@ let view = { cols: 0, rasterRows: 0, avail: 0 }
 let lastEventAt = 0
 let busy = false
 let slowTimer = null
+let lastLayout = null
 const IDLE_STOP_MS = 600000
 
 function freshState() {
@@ -659,6 +660,13 @@ export async function paneTree($, e) {
   const now = await $.clock.now()
   const v = currentView(now)
   keepFresh($)
+  lastLayout = {
+    bodyColumns: e.props.bodyColumns,
+    bodyRows: e.props.scroll.bodyRows,
+    placement: e.props.placement,
+    viewport: e.viewport ? e.viewport.columns + 'x' + e.viewport.rows : 'unknown',
+    renderer: rendererNow(),
+  }
 
   if (rendererNow() === 'text') {
     // No picture: plain text rows, redrawn whenever something changes
@@ -674,6 +682,8 @@ export async function paneTree($, e) {
   const frame = frameSource(v, now, cols, avail)
   const rasterRows = Math.max(1, frame.rows)
   view = { cols, rasterRows, avail }
+  lastLayout.pictureColumns = frame.columns
+  lastLayout.pictureRows = rasterRows
   if (needsAnimation(v, now)) startTimer($)
 
   const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - 2)) : 0
@@ -682,4 +692,16 @@ export async function paneTree($, e) {
     flexDirection: 'column',
     children: [Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)],
   })
+}
+
+// What the pane gave the dashboard the last time it drew: for working out why it looks too wide
+export function layoutInfo() {
+  if (lastLayout === null) return 'The dashboard has not been drawn yet. Open it with /deck first.'
+  const i = lastLayout
+  const lines = [
+    'dashlight pane: ' + i.bodyColumns + ' columns x ' + i.bodyRows + ' rows, seated ' + i.placement + ', terminal ' + i.viewport,
+    'drawn with the ' + i.renderer + ' renderer' + (i.pictureColumns ? ': picture ' + i.pictureColumns + ' columns x ' + i.pictureRows + ' rows' : ''),
+    'asked for ' + settings.paneColumns + ' columns (pane_columns); the pane may give less',
+  ]
+  return lines.join('\n')
 }

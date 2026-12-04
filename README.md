@@ -26,6 +26,7 @@ claude --plugin-dir /path/to/this-folder
 - `/deck` opens the dashboard beside or above the prompt.
 - `/deck-full` uses the whole window.
 - `/deck-demo` plays a 34 second scripted run (marked DEMO) so you can see it move.
+- `/deck-info` says how wide the pane is and what the dashboard was drawn with, for when it looks too wide or too narrow.
 
 ## What it shows
 

@@ -24,6 +24,7 @@ import {
   setSession,
   setEnv,
   refreshGit,
+  layoutInfo,
 } from './deck-live.js'
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -87,6 +88,7 @@ export function register(on, options) {
         { name: 'deck', description: 'Open the live agent dashboard' },
         { name: 'deck-full', description: 'Open the agent dashboard across the whole window' },
         { name: 'deck-demo', description: 'Play a scripted run on the agent dashboard' },
+        { name: 'deck-info', description: 'Show how wide the dashboard pane is and what it was drawn with' },
       ]
       for (const spec of commands) {
         try {
@@ -147,6 +149,8 @@ export function register(on, options) {
     await startDemo($)
     return {}
   })
+
+  on('command.run', { command: 'deck-info' }, async () => ({ text: layoutInfo() }))
 
   // Observe only: show the call as running, let it run, then record what it touched
   on('tool.call', async ($, e, next) => {
