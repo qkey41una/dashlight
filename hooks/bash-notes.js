@@ -167,7 +167,9 @@ export function bashNotes(commandText) {
     }
     const { cmd, args } = commandWord(seg)
     if (cmd === 'cd') {
-      const arg = (args[0] || '').replace(/^['"]|['"]$/g, '')
+      // the target as written: a quoted one may hold spaces (cd "my dir")
+      const quotedCd = /^\s*(?:[({]\s*)?cd\s+(?:"([^"]*)"|'([^']*)')/.exec(seg)
+      const arg = quotedCd ? quotedCd[1] ?? quotedCd[2] : (args[0] || '').replace(/^['"]|['"]$/g, '')
       if (arg === '' || arg === '-') base = null
       else if (arg.startsWith('/') || arg.startsWith('~') || arg.startsWith('$')) base = arg
       else base = base ? base + '/' + arg : arg

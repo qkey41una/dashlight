@@ -32,16 +32,19 @@ function resolvePath(word, dir, cwd, home) {
     w = home + w.slice(1)
   }
   if (w.startsWith('/')) return normalize(w)
-  let base = dir || cwd
+  let base = (dir || cwd || '').replace(/^\$\{?HOME\}?(?=\/|$)/, home || '$')
   if (!base) return null
   if (base.startsWith('~')) {
     if (!home) return null
     base = home + base.slice(1)
   }
+  // the folder of a `cd $WORK` is as unknown as a variable in the file name
+  if (base.includes('$')) return null
   if (!base.startsWith('/')) base = (cwd || '') + '/' + base
   return normalize(base + '/' + w)
 }
 
+const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 const isMd = (p) => typeof p === 'string' && /\.md$/i.test(p)
 
 // Read a chunk of transcript lines. `partial` is true when the chunk starts mid-file, so its first line may be
@@ -92,8 +95,10 @@ function finish(out, call, failed, result, at, home) {
   if (failed) return
   const input = call.input
   if (call.name === 'TodoWrite' && Array.isArray(input.todos)) out.todos = input.todos
-  if (call.name === 'Read' && isMd(input.file_path)) out.docs.push({ path: input.file_path, kind: 'read', at })
-  if ((call.name === 'Edit' || call.name === 'Write' || call.name === 'MultiEdit') && isMd(input.file_path)) out.docs.push({ path: input.file_path, kind: 'write', at })
+  // any tool that names a markdown file: a write for the writing tools, a read for the rest (a Grep's `path`
+  // too), exactly as the live handler counts them
+  const kind = WRITE_TOOLS.has(call.name) ? 'write' : 'read'
+  for (const key of ['file_path', 'path', 'notebook_path']) if (isMd(input[key])) out.docs.push({ path: input[key], kind, at })
   if (call.name === 'Bash' && typeof input.command === 'string') {
     for (const [word, kind, dir] of bashNotes(input.command)) {
       const path = resolvePath(word, dir, call.cwd, home)

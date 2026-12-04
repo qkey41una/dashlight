@@ -275,6 +275,7 @@ export function asciiOnly(str) {
 export function fit(str, widthPx) {
   const max = Math.max(0, Math.floor(widthPx / CW))
   const s = asciiOnly(String(str))
+  if (max === 0) return ''
   return s.length > max ? s.slice(0, Math.max(0, max - 1)) + '~' : s
 }
 // A small rounded label. opts: { color, fill, fillAlpha, stroke, strokeAlpha, bold, textColor }.

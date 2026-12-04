@@ -89,7 +89,8 @@ export function parseTranscript(chunk, partial) {
         const text = textOf(b.content)
         let id = r && typeof r === 'object' && typeof r.backgroundTaskId === 'string' ? r.backgroundTaskId : null
         let path = r && typeof r === 'object' && typeof r.backgroundOutputPath === 'string' ? r.backgroundOutputPath : null
-        if (!id) {
+        // the wording alone proves nothing (a Read of a log can quote it): it counts only on a result of a Bash call
+        if (!id && commandOf.has(b.tool_use_id)) {
           const m = /Command running in background with ID: ([A-Za-z0-9_-]+)/.exec(text)
           if (m) id = m[1]
         }

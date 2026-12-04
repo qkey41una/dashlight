@@ -1601,7 +1601,7 @@ test('the transcript parser finds launches, the three kinds of end notice, and t
   expect(parseTranscript('', false)).toEqual({ notices: new Map(), launches: [], mode: null })
   expect(parseTranscript(undefined as any, false).launches).toEqual([])
   // a launch with only the text of the result
-  const onlyText = [J({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: [{ type: 'text', text: 'Command running in background with ID: zz9. Output is being written to: /tmp/o/zz9.output. You will be notified' }] }] } })].join('\n')
+  const onlyText = [call('x', 'Bash', { command: 'make' }), J({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: [{ type: 'text', text: 'Command running in background with ID: zz9. Output is being written to: /tmp/o/zz9.output. You will be notified' }] }] } })].join('\n')
   expect(parseTranscript(onlyText, false).launches[0]).toMatchObject({ id: 'zz9', path: '/tmp/o/zz9.output' })
 })
 
@@ -2236,7 +2236,8 @@ test('a reopened session shows its history at once, and counts nothing twice', a
   await onToolEnd($2, { tool: 'Read', tool_use_id: 'live' }, { result: 'ok' })
   await replayHistory($2)
   expect(snapshot(NOW).tools.counts.find((t: any) => t.name === 'Read').ok).toBe(1)
-  expect(snapshot(NOW).docsTotals).toEqual({ read: 0, write: 0 })
+  // the files, which no live event had filled, come from the replay; the tool counts stay as the live event made them
+  expect(snapshot(NOW).docsTotals).toEqual({ read: 1, write: 0 })
   // a transcript that cannot be read leaves the dashboard as it was
   resetDeck()
   const $3 = shellFake({}, '')
@@ -2291,4 +2292,54 @@ test('a session under way starts with its figures: context, limits, cost, cache 
   expect(snapshot(1000).model).toBe('Opus 5.5')
   expect(snapshot(1000).ctx.pct).toBe(0)
   resetDeck()
+})
+
+test('review fixes: the replay resolves a cd folder like a file word, counts any tool that names a markdown file, and a quoted cd target is one argument', async () => {
+  const mk = (cmd: string) => call('a', 'Bash', { command: cmd }, '/proj') + '\n' + result('a')
+  const docsOf = (cmd: string) => replayTranscript(mk(cmd), false, '/proj', '/home/u').docs.map((d: any) => d.path)
+  expect(docsOf('cd $HOME/notes && cat a.md')).toEqual(['/home/u/notes/a.md'])
+  expect(docsOf('cd $WORK && cat b.md')).toEqual([]) // a folder we cannot know is no folder
+  expect(docsOf('cd "my dir" && cat c.md')).toEqual(['/proj/my dir/c.md'])
+  expect(bashNotes('cd "My Notes" && cat todo.md')).toEqual([['todo.md', 'read', 'My Notes']])
+  // a Grep or Glob whose path is a markdown file counts as a read, as it does live
+  const r = replayTranscript(call('g', 'Grep', { pattern: 'x', path: '/proj/docs/guide.md' }) + '\n' + result('g'), false, '/proj', '/home/u')
+  expect(r.docs).toMatchObject([{ path: '/proj/docs/guide.md', kind: 'read' }])
+  // the wording of a background launch counts only on the result of a Bash call
+  const quote = J({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'Command running in background with ID: ghost1. Output is being written to: /tmp/x/ghost1.output.' }] } })
+  expect(parseTranscript(call('r1', 'Read', { file_path: '/p/log.txt' }) + '\n' + quote, false).launches).toEqual([])
+  expect(parseTranscript(launchLines('real1', '/tmp/x/real1.output', 'sleep 1').join('\n'), false).launches.map((l: any) => l.id)).toEqual(['real1'])
+})
+
+test('review fixes: a replay that finds no transcript yet tries again, and fills each part on its own', async () => {
+  const transcript = [call('a', 'Bash', { command: 'ls' }), result('a'), call('t', 'TodoWrite', { todos: [{ content: 'x', status: 'completed' }] }), result('t'),
+    J({ type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-04T09:00:00Z' })].join('\n')
+  // no transcript path at first: not given up on
+  resetDeck()
+  let ready = false
+  const $ = shellFake({}, transcript)
+  const info = $.session.info
+  $.session = { info: async () => (ready ? info() : {}) }
+  await setSession($, '/work', '/home/u')
+  await replayHistory($)
+  expect(snapshot(NOW).tools.counts).toHaveLength(0)
+  ready = true
+  await replayHistory($) // the next opening
+  expect(snapshot(NOW).tools.counts.length).toBeGreaterThan(0)
+  // a tool heard live meanwhile keeps the tool counts as they are, but the todo list and the compactions still come in
+  resetDeck()
+  const $2 = shellFake({}, transcript)
+  await setSession($2, '/work', '/home/u')
+  await onToolEnd($2, { tool: 'Glob', tool_use_id: 'live' }, { result: 'ok' })
+  await replayHistory($2)
+  const v = snapshot(NOW)
+  expect(v.tools.counts.map((t: any) => t.name)).toEqual(['Glob']) // not replayed over
+  expect(v.todos).toMatchObject({ done: 1, total: 1 })
+  expect(v.compact.count).toBe(1)
+  resetDeck()
+})
+
+test('review fixes: a width of nothing draws nothing', async () => {
+  expect(fit('hello', 0)).toBe('')
+  expect(fit('hello', -5)).toBe('')
+  expect(fit('hello', 35)).toBe('he~')
 })

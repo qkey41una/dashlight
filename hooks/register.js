@@ -123,7 +123,12 @@ export function register(on, options) {
         try {
           await $.command.register(spec)
         } catch (err) {
-          await $.ui.log('dashlight: could not register /' + spec.name + ': ' + String((err && err.message) || err).slice(0, 160))
+          // the note about it is best effort too: it must not stop the set-up that follows
+          try {
+            await $.ui.log('dashlight: could not register /' + spec.name + ': ' + String((err && err.message) || err).slice(0, 160))
+          } catch (logErr) {
+            // nothing more to do
+          }
         }
       }
       const home = (await $.env.get('HOME')) || ''

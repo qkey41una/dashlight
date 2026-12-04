@@ -366,11 +366,10 @@ export async function primeUsage($) {
 const REPLAY_SIZES = [16, 4, 1].map((m) => m * 1048576)
 export async function replayHistory($) {
   if (state.replayed) return
-  state.replayed = true
   try {
     const info = await $.session.info()
     const path = info && info.transcriptPath
-    if (!path) return
+    if (!path) return // not there yet: the next opening of the dashboard tries again
     const size = (await $.fs.stat(path)).size
     let text = null
     let start = 0
@@ -384,30 +383,33 @@ export async function replayHistory($) {
       }
     }
     if (text === null) return
-    // events heard while this was reading are already in the state: do not count the same things twice
-    if (state.tools.counts.size > 0 || state.docs.length > 0 || state.changes.files.size > 0) return
+    state.replayed = true
     const now = await $.clock.now()
     const r = replayTranscript(text, start > 0, sessionCwd, sessionHome)
-    for (const [name, t] of r.tools) state.tools.counts.set(toolLabel(name), { ok: t.ok, fail: t.fail, at: t.at || now })
-    for (const d of r.docs) addDoc(d.path, d.kind, d.at || now)
-    for (const ed of r.edits) {
-      const lines = patchLines(ed.tool, ed.out)
-      if (!lines || lines.added + lines.removed === 0) continue
-      state.changes.added += lines.added
-      state.changes.removed += lines.removed
-      if (lines.file) {
-        const f = state.changes.files.get(lines.file) || { added: 0, removed: 0 }
-        f.added += lines.added
-        f.removed += lines.removed
-        state.changes.files.set(lines.file, f)
+    // Each part only where nothing live has filled it in the meantime: an event heard while this was reading is
+    // already counted, and must not be counted again, but it says nothing about the todo list or the compactions.
+    if (state.tools.counts.size === 0) for (const [name, t] of r.tools) state.tools.counts.set(toolLabel(name), { ok: t.ok, fail: t.fail, at: t.at || now })
+    if (state.docs.length === 0) for (const d of r.docs) addDoc(d.path, d.kind, d.at || now)
+    if (state.changes.files.size === 0) {
+      for (const ed of r.edits) {
+        const lines = patchLines(ed.tool, ed.out)
+        if (!lines || lines.added + lines.removed === 0) continue
+        state.changes.added += lines.added
+        state.changes.removed += lines.removed
+        if (lines.file) {
+          const f = state.changes.files.get(lines.file) || { added: 0, removed: 0 }
+          f.added += lines.added
+          f.removed += lines.removed
+          state.changes.files.set(lines.file, f)
+        }
       }
     }
-    if (r.todos) {
+    if (r.todos && state.todos === null) {
       const done = r.todos.filter((t) => t && t.status === 'completed').length
       const active = r.todos.find((t) => t && t.status === 'in_progress')
       state.todos = { done, total: r.todos.length, current: clean(active ? active.activeForm || active.content : '', 80) }
     }
-    state.compactions = r.compactions.slice(-20).map((c) => ({ at: c.at || now, trigger: 'earlier', before: null, after: null }))
+    if (state.compactions.length === 0) state.compactions = r.compactions.slice(-20).map((c) => ({ at: c.at || now, trigger: 'earlier', before: null, after: null }))
     state.replayPartial = start > 0
     await touch($)
   } catch (err) {

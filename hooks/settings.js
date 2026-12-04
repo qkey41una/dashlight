@@ -76,13 +76,22 @@ function fitContrast(p) {
   const behind = behindCard(p)
   for (const role of TEXT_COLOURS) {
     const base = p[role]
-    for (let t = 0; t <= 0.8; t += 0.02) {
+    let best = base
+    let bestRatio = 0
+    for (let t = 0; t <= 1; t += 0.02) {
       const c = mixHex(base, toward, t)
-      if (contrastRatio(c, behind) >= MIN_TEXT_CONTRAST && contrastRatio(c, p.panel) >= MIN_TEXT_CONTRAST) {
-        p[role] = c
+      const r = Math.min(contrastRatio(c, behind), contrastRatio(c, p.panel))
+      if (r >= MIN_TEXT_CONTRAST) {
+        best = c
         break
       }
+      // never reaching it (a palette whose panel is mid-grey): keep the nearest it got
+      if (r > bestRatio) {
+        best = c
+        bestRatio = r
+      }
     }
+    p[role] = best
   }
 }
 for (const p of Object.values(PALETTES)) fitContrast(p)
