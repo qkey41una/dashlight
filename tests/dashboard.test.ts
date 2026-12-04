@@ -1445,3 +1445,35 @@ test('the scenes are deterministic: drawing twice gives the same pixels', async 
   }
   applyOptions({})
 })
+
+test('every theme preset is a whole palette that reads: text on its panel, and each accent colour', async () => {
+  const lum = (c: number) => {
+    const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+    return 0.2126 * f((c >> 16) & 255) + 0.7152 * f((c >> 8) & 255) + 0.0722 * f(c & 255)
+  }
+  const ratio = (a: number, b: number) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+  const keys = Object.keys(PALETTES.dark)
+  expect(Object.keys(PALETTES)).toEqual(['dark', 'light', 'tokyo-night', 'catppuccin-mocha', 'gruvbox-dark', 'nord', 'dracula', 'catppuccin-latte', 'solarized-light'])
+  for (const [name, p] of Object.entries(PALETTES) as [string, any][]) {
+    expect(Object.keys(p).sort(), name).toEqual([...keys].sort())
+    expect(ratio(p.text, p.panel), name + ' text').toBeGreaterThanOrEqual(4.5)
+    expect(ratio(p.soft, p.panel), name + ' soft').toBeGreaterThanOrEqual(4.5)
+    expect(ratio(p.dim, p.panel), name + ' dim').toBeGreaterThanOrEqual(3)
+    for (const k of ['orange', 'purple', 'blue', 'green', 'red', 'amber']) expect(ratio(p[k], p.panel), name + ' ' + k).toBeGreaterThanOrEqual(3)
+  }
+})
+
+test('a theme is picked by name, auto follows Claude Code, and anything else falls back to auto', async () => {
+  expect(pickTheme('nord', 'light')).toBe('nord')
+  expect(pickTheme('auto', 'light-daltonized')).toBe('light')
+  expect(pickTheme('auto', 'dark')).toBe('dark')
+  expect(pickTheme('nope', 'light')).toBe('light')
+  for (const odd of ['__proto__', 'constructor', 'toString', undefined, 7, null]) expect(pickTheme(odd as any, 'dark')).toBe('dark')
+  applyOptions({ theme: 'dracula' })
+  expect(settings.theme).toBe('dracula')
+  expect(COLORS.text).toBe(PALETTES.dracula.text)
+  applyOptions({ theme: 'dracula', color_main: '#112233' })
+  expect(COLORS.orange).toBe(0x112233) // a colour override still wins over the preset
+  applyOptions({})
+  expect(settings.theme).toBe('dark')
+})

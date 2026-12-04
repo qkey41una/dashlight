@@ -37,6 +37,20 @@ export const PALETTES = {
   },
 }
 
+// Presets: whole palettes from well-known editor themes, picked by name in the `theme` option. The
+// colour values are those themes' own published palettes.
+const mk = (bg, panel, track, line, dim, soft, text, orange, purple, blue, green, red, amber) => ({ bg, panel, track, line, dim, soft, text, orange, purple, blue, green, red, amber })
+PALETTES['tokyo-night'] = mk(0x16161e, 0x1f2335, 0x2f334d, 0x414868, 0x6b739c, 0xa9b1d6, 0xc0caf5, 0xff9e64, 0xbb9af7, 0x7aa2f7, 0x9ece6a, 0xf7768e, 0xe0af68)
+PALETTES['catppuccin-mocha'] = mk(0x11111b, 0x1e1e2e, 0x313244, 0x45475a, 0x7f849c, 0xa6adc8, 0xcdd6f4, 0xfab387, 0xcba6f7, 0x89b4fa, 0xa6e3a1, 0xf38ba8, 0xf9e2af)
+PALETTES['gruvbox-dark'] = mk(0x1d2021, 0x282828, 0x3c3836, 0x504945, 0x928374, 0xbdae93, 0xebdbb2, 0xfe8019, 0xd3869b, 0x83a598, 0xb8bb26, 0xfb4934, 0xfabd2f)
+PALETTES.nord = mk(0x242933, 0x2e3440, 0x3b4252, 0x4c566a, 0x7b88a1, 0xd8dee9, 0xeceff4, 0xd08770, 0xb48ead, 0x88c0d0, 0xa3be8c, 0xbf616a, 0xebcb8b)
+PALETTES.dracula = mk(0x191a21, 0x282a36, 0x44475a, 0x5a5f7a, 0x7d8bbd, 0xc0c4dc, 0xf8f8f2, 0xffb86c, 0xbd93f9, 0x8be9fd, 0x50fa7b, 0xff5555, 0xf1fa8c)
+PALETTES['catppuccin-latte'] = mk(0xdce0e8, 0xeff1f5, 0xccd0da, 0xacb0be, 0x6c6f85, 0x5c5f77, 0x4c4f69, 0xc2410c, 0x8839ef, 0x1e66f5, 0x2f7f1f, 0xd20f39, 0x9a5b00)
+PALETTES['solarized-light'] = mk(0xeee8d5, 0xfdf6e3, 0xe3dcc3, 0xa7b1b1, 0x657b83, 0x586e75, 0x073642, 0xcb4b16, 0x6c71c4, 0x268bd2, 0x5f6e00, 0xdc322f, 0x946800)
+
+// Which presets are light, so `auto` and the text version can tell
+export const LIGHT_PRESETS = ['light', 'catppuccin-latte', 'solarized-light']
+
 // The colours every drawing module reads. Changed in place by applyOptions.
 export const COLORS = { ...PALETTES.dark }
 
@@ -96,7 +110,7 @@ export function parseHex(value) {
 // Pick the palette: an explicit choice wins; "auto" follows Claude Code's own theme when it says
 // light, and is dark otherwise.
 export function pickTheme(choice, claudeTheme) {
-  if (choice === 'light' || choice === 'dark') return choice
+  if (typeof choice === 'string' && Object.prototype.hasOwnProperty.call(PALETTES, choice)) return choice
   return typeof claudeTheme === 'string' && /light/i.test(claudeTheme) ? 'light' : 'dark'
 }
 

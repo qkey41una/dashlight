@@ -83,7 +83,7 @@ In `/config`, under the plugin's name. A change applies in a new session, or aft
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `theme` | `auto` | `auto` follows Claude Code's own light theme; `dark` or `light` to force one |
+| `theme` | `auto` | `auto` follows Claude Code's own light theme. Or pick one: `dark`, `light`, or a whole palette from an editor theme: `tokyo-night`, `catppuccin-mocha`, `gruvbox-dark`, `nord`, `dracula`, `catppuccin-latte`, `solarized-light` |
 | `background` | `transparent` | `transparent` lets the terminal show through; `solid` fills it (use this if your terminal draws the transparent parts wrongly) |
 | `renderer` | `auto` | `image`, `text`, or `auto`. A picture needs a terminal that draws images (Ghostty, kitty, WezTerm); anywhere else, and under tmux or ssh, `auto` uses a text version |
 | `fps` | `10` | Redraws per second while something is working |

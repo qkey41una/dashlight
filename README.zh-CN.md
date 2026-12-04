@@ -83,7 +83,7 @@ claude --plugin-dir /path/to/dashlight
 
 | 设置 | 默认 | 含义 |
 |---|---|---|
-| `theme` | `auto` | `auto` 跟随 Claude Code 自己的浅色主题；也可强制 `dark` 或 `light` |
+| `theme` | `auto` | `auto` 跟随 Claude Code 自己的浅色主题。也可以直接指定：`dark`、`light`，或取自编辑器主题的整套配色：`tokyo-night`、`catppuccin-mocha`、`gruvbox-dark`、`nord`、`dracula`、`catppuccin-latte`、`solarized-light` |
 | `background` | `transparent` | `transparent` 让终端背景透出来；`solid` 填满底色（终端把透明部分画错时用这个） |
 | `renderer` | `auto` | `image`、`text` 或 `auto`。图片需要能显示图片的终端（Ghostty、kitty、WezTerm）；其他终端、tmux 和 ssh 下 `auto` 会用文字版 |
 | `fps` | `10` | 有任务运行时每秒重绘次数 |

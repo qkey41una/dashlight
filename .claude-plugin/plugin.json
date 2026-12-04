@@ -10,12 +10,19 @@
     "theme": {
       "type": "string",
       "title": "Colour theme",
-      "description": "Colours for the dashboard. auto follows Claude Code's own light or dark theme",
+      "description": "Colours for the dashboard. auto follows Claude Code's own light or dark theme; the others are whole palettes from well-known editor themes",
       "default": "auto",
       "options": [
         "auto",
         "dark",
-        "light"
+        "light",
+        "tokyo-night",
+        "catppuccin-mocha",
+        "gruvbox-dark",
+        "nord",
+        "dracula",
+        "catppuccin-latte",
+        "solarized-light"
       ]
     },
     "background": {
