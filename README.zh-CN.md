@@ -11,10 +11,10 @@ Claude Code 的实时仪表盘，放在侧边面板里。它显示 claude-hud �
 <sub>示意图：dashlight 停靠在 Ghostty 窗口里一段对话的旁边，由内置演示的渲染合成（保留了 DEMO 标记）。对话内容是编造的，这不是真实会话的截图。</sub>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="同一个面板运行内置演示 34 秒" width="460">
+  <a href="docs/dashlight-demo.mp4"><img src="docs/dashlight-demo-poster.jpg" alt="播放 42 秒的 dashlight 影片" width="720"></a>
 </p>
 
-<sub>内置 `/deck-demo` 的 34 秒演示，循环播放。除了框里的内容，什么都不会动：这是有意的（见"需要知道的"）。</sub>
+<sub>影片：42 秒，带配乐。点击播放，GitHub 会在文件查看器里播放这个 MP4。里面的面板是插件自己的渲染器在播放内置演示，不是录屏；配乐是专门合成的原创曲子。影片里没有任何东西来自真实会话。</sub>
 
 <p align="center">
   <img src="docs/preview-dark.png" alt="深色终端里的 dashlight" width="330">
@@ -132,7 +132,7 @@ claude --plugin-dir /path/to/dashlight
 - `hooks/` mod 本体：设置、绘制、PNG 编码器、实时状态、文字版。
 - `skills/dashboard-guide/` 向 Claude 解释这个仪表盘的 skill。
 - `tools/gen-font.py` 从 Maple Mono（SIL OFL）重新生成点阵字体数据。
-- `tools/make-media.sh` 用内置演示重新生成 `docs/demo.gif` 和两张静态图（需要 node 和 ffmpeg）；改了设计之后运行一次。
+- `tools/make-media.sh` 用内置演示重新生成效果图和两张静态图（需要 node 和 ffmpeg）；`tools/make-video.sh` 重新生成影片、配乐和封面（还需要带 Pillow 的 python3 和 Maple Mono）。改了设计之后运行一次。
 - `tests/` 用 `claude plugin test` 运行；`tools/smoke.sh` 在真实的 Claude Code 里加载一次插件。测试里包含六个固定场景的像素指纹，画面一变测试就会失败：先在 `/deck-demo` 里看过效果，再运行 `tools/golden.sh` 采集新指纹。
 
 ## 许可

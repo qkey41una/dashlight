@@ -4,6 +4,7 @@
 //   node tools/render-media.mjs still  <out.png>  <theme> <terminalBg> [second]
 //   node tools/render-media.mjs frames <out-dir>  <theme> <terminalBg> [fps]
 //   node tools/render-media.mjs scene  <out.png>   a terminal window with a conversation and the pane
+//   node tools/render-media.mjs panes  <out-dir> [fps]  the pane alone, transparent, every frame of the demo (for the video)
 //
 // `tools/make-media.sh` runs both and encodes the frames with ffmpeg. Not part of the plugin.
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -197,4 +198,21 @@ if (mode === 'scene') {
   mkdirSync(dirname(out), { recursive: true })
   writeFileSync(out, scene())
   console.log('wrote', out)
+}
+
+// panes: every frame of the demo as a transparent picture of the pane alone, for tools/make-video.py
+if (mode === 'panes') {
+  const fps = Number(process.argv[5] ?? 30)
+  const rows = Number(process.env.PANE_ROWS ?? 44)
+  applyOptions({ theme: 'dark', background: 'transparent' })
+  mkdirSync(out, { recursive: true })
+  const total = Math.round(DEMO_SECONDS * fps)
+  let size = ''
+  for (let i = 0; i < total; i++) {
+    const s = i / fps
+    const { img } = drawDeckImage(demoState(s), s * 1000, COLS, rows, {})
+    size = img.w + 'x' + img.h
+    writeFileSync(join(out, 'p-' + String(i).padStart(4, '0') + '.png'), encodePng(img.data, img.w, img.h))
+  }
+  console.log('wrote', total, 'pane frames', size, 'to', out)
 }
