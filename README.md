@@ -65,6 +65,12 @@ The dashboard is three cards, then the cast and the files.
 **Header**
 - Session name (what you set with `/rename` or `--name`, otherwise the title Claude Code generated), model and version, effort, project, git branch (with `*` when there are changes), how long the session has run, cost. A model switch is shown for 40 seconds and logged.
 
+**Background shells and the permission mode**
+- Background commands (`run_in_background`, or sent there with ctrl+b): one line each under the picture, with its command and whether it runs, is done, failed (with the exit code), stopped, or is quiet. Press a line to open the last lines of its output, press again to fold it.
+- While one runs, the band above the prompt has a `shell ×N` button that opens the dashboard.
+- The permission mode (`auto`, `accept edits`, `plan`, `bypass`, `don't ask`) in the header and the band; nothing for the ordinary mode.
+- Claude Code gives a mod neither a list of background tasks nor the permission mode, so dashlight reads them from the session's transcript, the way claude-hud does, and from the `permissions.defaultMode` in your settings. That is a file format, not an official API: if it changes, these parts go quiet and nothing else is affected. A shell counts as running until its end notice shows in the transcript; one whose output file has not changed for 15 minutes is shown as `quiet` (it may have ended) and is not counted. After `/reload-plugins`, only shells that are still writing are picked up again. The output is masked for credentials and stripped of colour codes before it is shown. The count can differ from Claude Code's own footer, and pressing the line does not open Claude Code's own shell panel; that has no interface for a mod.
+
 **Agents and files**
 - The advisor, the main session and each subagent as cards. A card has a bright edge only while it is working; idle ones are faint.
 - The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
@@ -88,7 +94,7 @@ In `/config`, under the plugin's name. A change applies in a new session, or aft
 | `renderer` | `auto` | `image`, `text`, or `auto`. A picture needs a terminal that draws images (Ghostty, kitty, WezTerm); anywhere else, and under tmux or ssh, `auto` uses a text version |
 | `fps` | `10` | Redraws per second while something is working |
 | `pane_columns` | `64` | Width the side pane asks for (40 to 120) |
-| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | all on | One switch for each part |
+| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_shells` `show_mode` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | all on | One switch for each part |
 | `alert_context` | `85` | Percent of context at which a message shows once; `0` turns it off |
 | `alert_limit` | `90` | The same for plan limits |
 | `color_main` `color_advisor` `color_checker` `color_swarm` `color_error` `color_warn` | empty | Colour overrides, each a six digit hex such as `#d97757` |

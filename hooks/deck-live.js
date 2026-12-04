@@ -1,13 +1,14 @@
 // The live agent dashboard: keeps the session's state, updates it from real events, turns it into
 // the plain "view" the picture draws (the demo builds the same view), and builds the pane.
 // Every function that takes `$` only reads or draws; none changes what a tool, turn or agent does.
-import { drawDeckImage, cachePill, shortSpan } from './deck-img.js'
+import { drawDeckImage, cachePill, shortSpan, modeText, modeColor } from './deck-img.js'
 import { textRows } from './deck-text.js'
 import { COLORS, settings, hex } from './settings.js'
 import { demoState, DEMO_SECONDS } from './deck-demo.js'
 import { encodePng } from './png.js'
 import { CW } from './px.js'
 import { toBase64 } from './b64.js'
+import { parseTranscript, tailLines, stripAnsi } from './shells.js'
 
 export const DECK_PANE = 'deck'
 const MAX_LOG = 40
@@ -25,6 +26,7 @@ let busy = false
 let slowTimer = null
 let toolSeq = 0
 let breakdownQueued = false
+let shellTimer = null
 
 // A call that may return a promise: one that rejects must not go unhandled
 function quiet(p) {
@@ -60,6 +62,9 @@ function freshState() {
     changes: { added: 0, removed: 0, files: new Set() },
     breakdown: null,
     breakdownAt: 0,
+    shells: new Map(),
+    shellOpen: new Set(),
+    shellsSeeded: false,
     compactions: [],
     gate: [],
     receipt: null,
@@ -292,6 +297,168 @@ export function findTitle(text) {
 // Read the title from the end of the transcript, then from its start. The generated title is
 // written early and repeated, but a name set with --name or /rename may lie outside the last chunk,
 // so a title that is not a custom one never ends the search. A long transcript is never read whole.
+// ---------------------------------------------------------------- background shells
+
+const QUIET_AFTER_MS = 15 * 60000 // a running shell whose output has not moved this long is only "quiet"
+const MAX_SHELLS = 12
+const TAIL_BYTES = 4096
+const TAIL_LINES = 6
+
+function addShell(id, info) {
+  if (!id || state.shells.has(id)) return
+  state.shells.set(id, {
+    id,
+    command: String(info.command || ''),
+    path: typeof info.path === 'string' ? info.path : null,
+    startedAt: info.at ?? null,
+    endedAt: null,
+    status: 'running',
+    exit: null,
+    tail: [],
+    tailNote: '',
+    quietSince: null,
+  })
+  // keep the newest; a finished one goes first
+  while (state.shells.size > MAX_SHELLS) {
+    const old = [...state.shells.values()].find((s) => s.status !== 'running') || [...state.shells.values()][0]
+    state.shells.delete(old.id)
+    state.shellOpen.delete(old.id)
+  }
+}
+
+function endShell(sh, how, now) {
+  sh.status = how.status
+  sh.exit = how.exit
+  sh.endedAt = now
+}
+
+// Read the transcript for what the engine will not tell a mod: the end of each background shell, the
+// shells this mod missed starting (a reload empties it), and the permission mode.
+export async function refreshTranscript($) {
+  try {
+    const info = await $.session.info()
+    const path = info && info.transcriptPath
+    if (!path) return
+    const now = await $.clock.now()
+    const size = (await $.fs.stat(path)).size
+    const CHUNK = 524288
+    const start = Math.max(0, size - CHUNK)
+    const parsed = parseTranscript(await $.fs.read(path, { offset: start, length: Math.min(size, CHUNK) }), start > 0)
+    // The mode: the last switch the transcript records, else the one the settings start every session in
+    // (a session that never switched has no entry). Only the `permissions` key is read, and only its
+    // defaultMode kept.
+    let mode = parsed.mode
+    if (mode === null) {
+      try {
+        const perm = await $.settings.read({ key: 'permissions' })
+        mode = perm && typeof perm.defaultMode === 'string' ? perm.defaultMode : null
+      } catch (err) {
+        mode = null
+      }
+    }
+    if (mode !== null && mode !== state.mode) state.mode = mode
+    // after a reload, take on the shells still running: launched, no end notice, output still being written
+    if (!state.shellsSeeded) {
+      state.shellsSeeded = true
+      for (const l of parsed.launches) {
+        if (parsed.notices.has(l.id) || state.shells.has(l.id) || !l.path) continue
+        try {
+          const st = await $.fs.stat(l.path)
+          if (now - st.mtimeMs <= QUIET_AFTER_MS) addShell(l.id, { command: l.command, path: l.path, at: l.at })
+        } catch (err) {
+          // the output file is gone: it is not running
+        }
+      }
+    }
+    for (const sh of state.shells.values()) {
+      const n = parsed.notices.get(sh.id)
+      if (n && (sh.status === 'running' || sh.status === 'quiet')) endShell(sh, n, now)
+    }
+    await refreshShellFiles($, now)
+    ensureShellTimer($)
+    await touch($)
+  } catch (err) {
+    // the dashboard shows no shells and no mode; nothing else is affected
+  }
+}
+
+// For each running shell: is its output still being written? For each open one: its last lines.
+// Both can be refused (the output sits outside the project); then the line shows its status alone.
+export async function refreshShellFiles($, now) {
+  for (const sh of state.shells.values()) {
+    const live = sh.status === 'running' || sh.status === 'quiet'
+    if (!sh.path || (!live && !state.shellOpen.has(sh.id))) continue
+    try {
+      const st = await $.fs.stat(sh.path)
+      if (live) {
+        const idle = now - st.mtimeMs > QUIET_AFTER_MS
+        sh.status = idle ? 'quiet' : 'running'
+        sh.quietSince = idle ? st.mtimeMs : null
+      }
+      if (state.shellOpen.has(sh.id)) {
+        const len = Math.min(st.size, TAIL_BYTES)
+        const raw = len > 0 ? await $.fs.read(sh.path, { offset: st.size - len, length: len }) : ''
+        // a build log carries tokens and keys: the same masking as everywhere else, and no colour codes
+        sh.tail = tailLines(raw, TAIL_LINES, 60).map((l) => redact(l))
+        sh.tailNote = sh.tail.length === 0 ? 'no output yet' : ''
+      }
+    } catch (err) {
+      if (state.shellOpen.has(sh.id)) {
+        sh.tail = []
+        sh.tailNote = 'output not readable'
+      }
+    }
+  }
+}
+
+// While a shell is running or its output is open: look again every 15 seconds, and stop when none is
+function ensureShellTimer($) {
+  const needed = [...state.shells.values()].some((s) => s.status === 'running' || s.status === 'quiet')
+  if (needed && shellTimer === null) {
+    shellTimer = $.clock.every(15000, () => quiet(refreshTranscript($)))
+  } else if (!needed && shellTimer !== null) {
+    shellTimer.cancel()
+    shellTimer = null
+  }
+}
+
+// A press on a shell's line: open its output, or fold it
+export async function toggleShell($, id) {
+  if (!state.shells.has(id)) return
+  if (state.shellOpen.has(id)) state.shellOpen.delete(id)
+  else state.shellOpen.add(id)
+  await refreshShellFiles($, await $.clock.now())
+  await touch($)
+}
+
+// The shells for the view: running first, then the newest; a few lines each. `more` counts the rest.
+const SHELLS_SHOWN = 4
+function shellsView(st, now) {
+  const all = [...st.shells.values()].sort((a, b) => (b.status === 'running') - (a.status === 'running') || (b.startedAt ?? 0) - (a.startedAt ?? 0))
+  if (all.length === 0) return null
+  const items = all.slice(0, SHELLS_SHOWN).map((s) => ({
+    id: s.id,
+    command: clean(s.command.replace(/\s+/g, ' '), 48) || 'background command',
+    status: s.status,
+    exit: s.exit,
+    sinceMs: s.startedAt !== null ? now - s.startedAt : null,
+    quietMs: s.status === 'quiet' && s.quietSince !== null ? now - s.quietSince : null,
+    open: st.shellOpen.has(s.id),
+    tail: s.tail,
+    tailNote: s.tailNote,
+  }))
+  return { items, more: Math.max(0, all.length - items.length), running: all.filter((s) => s.status === 'running').length }
+}
+
+// How many text rows the shells take in the pane (their lines, and the opened output), so the picture is
+// given the room that is left. A line's height does not change while its shell runs.
+export function shellRows(v) {
+  if (!settings.features.shells || !v.shells) return 0
+  let rows = v.shells.items.length + (v.shells.more > 0 ? 1 : 0)
+  for (const it of v.shells.items) if (it.open) rows += TAIL_LINES
+  return rows
+}
+
 export async function refreshTitle($) {
   try {
     const info = await $.session.info()
@@ -418,6 +585,16 @@ export async function onToolEnd($, e, result) {
       state.turn.added += lines.added
       state.turn.removed += lines.removed
     }
+  }
+  // A Bash call that went to the background: its result names the task and where its output goes
+  if (!denied && !failed && e.tool === 'Bash') {
+    const r = result && result.result
+    if (r && typeof r.backgroundTaskId === 'string') addShell(r.backgroundTaskId, { command: e.command, path: r.backgroundOutputPath, at: now })
+  }
+  // TaskStop ends one by hand
+  if (!denied && !failed && e.tool === 'TaskStop') {
+    const sh = state.shells.get(e.task_id || e.shell_id)
+    if (sh && (sh.status === 'running' || sh.status === 'quiet')) endShell(sh, { status: 'stopped', exit: null }, now)
   }
   // A permission check that put the call to someone is settled now: it ran, or it did not
   const cell = state.gate.find((c) => c.id === e.tool_use_id)
@@ -903,6 +1080,8 @@ export function viewOf(st, now) {
     cache: cacheView(st, now),
     trends: trendsView(st, now),
     breakdown: breakdownView(st),
+    shells: shellsView(st, now),
+    mode: st.mode,
     compact: compactView(st, now),
     changes: changesView(st),
     gate: gateView(st),
@@ -1046,6 +1225,10 @@ export function resetDeck() {
   demoStart = null
   // The last session's repaint timer has nothing to paint any more; a new event starts it again
   stopTimer()
+  if (shellTimer !== null) {
+    shellTimer.cancel()
+    shellTimer = null
+  }
   busy = false
 }
 
@@ -1083,8 +1266,53 @@ function promptLine(Box, Text, v) {
   return [Box({ key: 'prompt', flexDirection: 'row', children: [Text({ dimColor: true, children: ['> '] }), Text({ wrap: 'truncate-end', children: [v.prompt] })] })]
 }
 
+// The shell lines: one pressable line each (a press opens or folds its output), and under an opened one
+// its last lines, always TAIL_LINES rows so the height does not move as the output changes
+const noop = () => {}
+function shellStatusText(it) {
+  if (it.status === 'running') return 'running' + (it.sinceMs !== null ? ' ' + shortSpan(it.sinceMs) : '')
+  if (it.status === 'quiet') return 'quiet' + (it.quietMs !== null ? ' ' + shortSpan(it.quietMs) : '') + ', may have ended'
+  if (it.status === 'failed') return 'exit ' + (it.exit ?? '?')
+  return it.status
+}
+
+export function shellsTree(Box, Text, Button, v) {
+  if (!settings.features.shells || !v.shells) return []
+  const C = COLORS
+  const out = []
+  for (const it of v.shells.items) {
+    const color = it.status === 'running' ? C.orange : it.status === 'done' ? C.green : it.status === 'failed' ? C.red : it.status === 'quiet' ? C.amber : C.dim
+    const mark = it.status === 'running' ? '\u25d0' : it.status === 'done' ? '\u2713' : it.status === 'failed' ? '\u2717' : '\u25cb'
+    out.push(
+      Button({
+        key: 'dashlight-shell:' + it.id,
+        onPress: noop,
+        children: [
+          Text({ color: hex(C.dim), children: [it.open ? '\u25be ' : '\u25b8 '] }),
+          Text({ color: hex(color), children: [mark + ' '] }),
+          Text({ wrap: 'truncate-end', children: [it.command] }),
+          Text({ color: hex(color), dimColor: it.status !== 'running', children: ['  ' + shellStatusText(it)] }),
+        ],
+      }),
+    )
+    if (it.open) {
+      const lines = it.tail.length > 0 ? it.tail : [it.tailNote || '']
+      for (let i = 0; i < TAIL_LINES; i++) out.push(Text({ key: 'sh-' + it.id + '-' + i, wrap: 'truncate-end', dimColor: true, children: ['    ' + (lines[i - (TAIL_LINES - lines.length)] ?? '')] }))
+    }
+  }
+  if (v.shells.more > 0) out.push(Text({ key: 'sh-more', dimColor: true, children: ['  +' + v.shells.more + ' more'] }))
+  return out
+}
+
+// A press on one of the shell lines
+export async function onShellPress($, element) {
+  if (typeof element !== 'string' || !element.startsWith('dashlight-shell:')) return false
+  await toggleShell($, element.slice('dashlight-shell:'.length))
+  return true
+}
+
 export async function paneTree($, e) {
-  const { Box, Text, Image } = $.ui.resolve(e)
+  const { Box, Text, Image, Button } = $.ui.resolve(e)
   // Two columns narrower than the pane body, so the right edge is never clipped
   const cols = Math.max(40, Math.min(200, e.props.bodyColumns - 2))
   const bodyRows = Math.max(6, e.props.scroll.bodyRows)
@@ -1103,13 +1331,15 @@ export async function paneTree($, e) {
     // No picture: plain text rows, redrawn whenever something changes
     if (needsAnimation(v, now)) startTimer($)
     const rows = textRows({ Box, Text }, v, now)
-    const room = Math.max(0, Math.min(8, bodyRows - rows.length - 2))
+    const shellLines = shellsTree(Box, Text, Button, v)
+    const room = Math.max(0, Math.min(8, bodyRows - rows.length - shellLines.length - 2))
     const lines = settings.features.log && room > 0 ? v.log.slice(-room) : []
-    return Box({ flexDirection: 'column', children: [...titleRow(Box, Text, v), ...rows, ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)] })
+    return Box({ flexDirection: 'column', children: [...titleRow(Box, Text, v), ...rows, ...shellLines, ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)] })
   }
 
   const textRowsWanted = settings.features.log ? Math.max(3, Math.min(9, Math.floor(bodyRows * 0.22))) : 1
-  const avail = Math.max(5, Math.min(250, bodyRows - textRowsWanted - 1 - (settings.features.session && v.sessionName ? 1 : 0)))
+  const shellLines = shellsTree(Box, Text, Button, v)
+  const avail = Math.max(5, Math.min(250, bodyRows - textRowsWanted - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)))
   const frame = frameSource(v, now, cols, avail)
   const rasterRows = Math.max(1, frame.rows)
   view = { cols, rasterRows, avail }
@@ -1121,7 +1351,7 @@ export async function paneTree($, e) {
   const lines = room > 0 ? v.log.slice(-room) : []
   return Box({
     flexDirection: 'column',
-    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)],
+    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...shellLines, ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)],
   })
 }
 
@@ -1148,6 +1378,8 @@ export function bandPieces(v) {
   const sep = () => pieces.push([' \u2502 ', C.dim])
   pieces.push([v.model || 'model -', v.model ? C.orange : C.dim, true])
   if (v.effort) pieces.push([' ' + v.effort, C.dim])
+  const mode = modeText(v.mode)
+  if (mode) pieces.push([' ' + mode, modeColor(v.mode)])
   sep()
   const ctxColor = v.ctx.pct > 80 ? C.red : v.ctx.pct > 60 ? C.amber : C.green
   pieces.push(['ctx ', C.dim], [v.ctx.pct + '%', ctxColor, true])
@@ -1202,13 +1434,18 @@ export function fitPieces(pieces, cols) {
 // being asked there, or there is no room
 export async function bandTree($, e) {
   if (!settings.features.band || e.props.hasSurvey || e.props.maxRows < 1) return null
-  const { Box, Text } = $.ui.resolve(e)
+  const { Box, Text, Button } = $.ui.resolve(e)
   const now = await $.clock.now()
   const cols = Math.max(20, e.props.bodyColumns - 1)
-  const pieces = fitPieces(bandPieces(viewOf(state, now)), cols)
-  return Box({
-    key: 'dashlight-band',
-    flexDirection: 'row',
-    children: pieces.map(([t, color, bold], i) => Text({ key: 'b' + i, color: hex(color), bold: bold === true, children: [t] })),
-  })
+  const v = viewOf(state, now)
+  // A running shell gets a button at the end that opens the dashboard, where its line opens its output.
+  // It is the first thing to go when the band is narrow.
+  const running = settings.features.shells && v.shells ? v.shells.running : 0
+  const label = running > 0 ? 'shell \u00d7' + running : ''
+  const room = label ? cols - (label.length + 6) : cols
+  const pieces = fitPieces(bandPieces(v), Math.max(20, room))
+  const used = pieces.reduce((n, p) => n + p[0].length, 0)
+  const children = pieces.map(([t, color, bold], i) => Text({ key: 'b' + i, color: hex(color), bold: bold === true, children: [t] }))
+  if (label && used + label.length + 6 <= cols) children.push(Text({ key: 'bs', children: ['  '] }), Button({ key: 'dashlight-shells-band', onPress: noop, children: [Text({ color: hex(COLORS.orange), children: [label] })] }))
+  return Box({ key: 'dashlight-band', flexDirection: 'row', children })
 }

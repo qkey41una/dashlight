@@ -2,7 +2,7 @@
 // asks for it). It draws the same view as the picture, with the same colours and switches, using
 // only Box and Text, so it works anywhere Claude Code does.
 import { COLORS, settings, hex } from './settings.js'
-import { shortSpan, cachePill, trendScale, turnPieces, money, groupColor, MIX_LABEL } from './deck-img.js'
+import { shortSpan, cachePill, trendScale, turnPieces, money, groupColor, MIX_LABEL, modeText, modeColor } from './deck-img.js'
 
 const C = COLORS
 
@@ -37,6 +37,7 @@ export function textRows(els, v, now) {
 
   // header: model, effort, a recent switch, then project, branch, time, cost
   const head = [[v.model || 'model -', v.model ? C.orange : C.dim, true], [v.effort ? ' ' + v.effort : '', C.dim]]
+  if (modeText(v.mode)) head.push([' ' + modeText(v.mode), modeColor(v.mode)])
   if (v.switched) head.push(['  ' + v.switched.from + ' > ' + v.switched.to, C.amber])
   const tail = []
   if (v.project) tail.push(v.project)

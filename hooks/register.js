@@ -22,6 +22,8 @@ import {
   onToolEnd,
   onToolCheck,
   onCompact,
+  onShellPress,
+  refreshTranscript,
   onDoc,
   setSession,
   setEnv,
@@ -137,6 +139,7 @@ export function register(on, options) {
       // Delayed work must not leave an unhandled rejection behind
       $.clock.after(150, () => loadEnv($).catch(() => {}))
       $.clock.after(400, () => refreshTitle($).catch(() => {}))
+      $.clock.after(450, () => refreshTranscript($).catch(() => {}))
     } catch (err) {
       // display only
     }
@@ -150,6 +153,7 @@ export function register(on, options) {
     stopDemo($)
     $.clock.after(20, () => loadEnv($).catch(() => {}))
     $.clock.after(40, () => refreshTitle($).catch(() => {}))
+    $.clock.after(60, () => refreshTranscript($).catch(() => {}))
     await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: settings.paneColumns, ...paneOptions() })
     return {}
   })
@@ -208,6 +212,23 @@ export function register(on, options) {
     return verdict
   })
 
+  // A press on one of dashlight's buttons: a shell's line opens or folds its output, and the band's
+  // button opens the dashboard. Every other press goes through untouched.
+  on('ui.press', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      if (e.element === 'dashlight-shells-band') {
+        stopDemo($)
+        await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: settings.paneColumns, ...paneOptions() })
+      } else {
+        await onShellPress($, e.element)
+      }
+    } catch (err) {
+      // display only
+    }
+    return result
+  })
+
   // Compactions of the conversation, watched and passed on unchanged
   on('session.compact', async ($, e, next) => {
     const result = await next(e)
@@ -223,6 +244,8 @@ export function register(on, options) {
     const result = await next(e)
     try {
       await onTurnStart($, e)
+      // the permission mode may have changed since the last turn; the main loop's turns only
+      if (e.agentId === undefined) $.clock.after(120, () => refreshTranscript($).catch(() => {}))
     } catch (err) {
       // display only
     }
@@ -262,6 +285,7 @@ export function register(on, options) {
         $.clock.after(50, () => refreshGit($, workDir).catch(() => {}))
         // The generated title appears after the first prompt, and /rename can change it any time
         $.clock.after(80, () => refreshTitle($).catch(() => {}))
+        $.clock.after(90, () => refreshTranscript($).catch(() => {}))
       }
     } catch (err) {
       // display only

@@ -65,6 +65,12 @@ claude --plugin-dir /path/to/dashlight
 **标题行**
 - 会话名（你用 `/rename` 或 `--name` 设的，否则是 Claude Code 生成的标题）、模型和版本、effort、项目、git 分支（有改动时带 `*`）、会话已运行多久、费用。模型切换会显示 40 秒并记入日志。
 
+**后台 shell 与权限模式**
+- 后台命令（`run_in_background`，或用 ctrl+b 送到后台的）：图片下面每个一行，显示命令，以及它是在运行、已完成、失败（带退出码）、已停止还是 quiet。按一下这一行，展开它输出的最后几行，再按一下收起。
+- 有 shell 在运行时，输入框上方的横条里有一个 `shell ×N` 按钮，按下会打开仪表盘。
+- 权限模式（`auto`、`accept edits`、`plan`、`bypass`、`don't ask`）显示在标题行和横条里；普通模式不显示。
+- Claude Code 既不给 mod 后台任务的清单，也不给权限模式，所以 dashlight 像 claude-hud 一样从会话的 transcript 里读，并用你设置里的 `permissions.defaultMode` 作为回退。这是文件格式，不是官方接口：格式变了，这几部分会静默消失，其他部分不受影响。一个 shell 在 transcript 里出现结束通知之前都算运行中；输出文件 15 分钟没有变化的显示为 `quiet`（可能已经结束），不计入运行数。`/reload-plugins` 之后，只会重新认领仍在写输出的 shell。输出显示前会遮掉凭据、去掉颜色码。这里的数字可能和 Claude Code 自己的底栏不一致，按这一行也不会打开 Claude Code 自带的 shell 面板，那个没有给 mod 的接口。
+
 **Agent 与文件**
 - 顾问、主会话和每个子 agent 各一张卡。只有正在工作的卡片边框是亮的，空闲的很淡。
 - 读取或保存过的 markdown 文件，按类型区分：rule、skill、CLAUDE.md、memory、其他。
@@ -88,7 +94,7 @@ claude --plugin-dir /path/to/dashlight
 | `renderer` | `auto` | `image`、`text` 或 `auto`。图片需要能显示图片的终端（Ghostty、kitty、WezTerm）；其他终端、tmux 和 ssh 下 `auto` 会用文字版 |
 | `fps` | `10` | 有任务运行时每秒重绘次数 |
 | `pane_columns` | `64` | 侧边面板请求的宽度（40 到 120） |
-| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | 全部开启 | 每个部分一个开关 |
+| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_shells` `show_mode` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | 全部开启 | 每个部分一个开关 |
 | `alert_context` | `85` | 上下文达到多少百分比时提醒一次；`0` 为关闭 |
 | `alert_limit` | `90` | 套餐额度同上 |
 | `color_main` `color_advisor` `color_checker` `color_swarm` `color_error` `color_warn` | 空 | 覆盖颜色，每个填六位十六进制，如 `#d97757` |

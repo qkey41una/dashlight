@@ -17,6 +17,18 @@ function demoBreakdown(ctx) {
   return { segs: [mk('system', system), mk('mcp', mcp), mk('memory', memory), mk('messages', messages), mk('buffer', 33000)], max }
 }
 
+// Two background shells: a dev server that keeps running, and a test run that ends. The server's line is
+// open from 22s on, to show the output under it.
+function demoShells(t) {
+  if (t < 4) return null
+  const testDone = t >= 19
+  const items = [
+    { id: 'demo1', command: 'npm run dev', status: 'running', exit: null, sinceMs: Math.round((t - 4 + 192) * 1000), quietMs: null, open: t >= 22, tail: ['VITE v5.4  ready in 312 ms', '  Local:   http://localhost:5173/', '  press h + enter to show help', '[hmr] updated /src/auth/session.ts'], tailNote: '' },
+    { id: 'demo2', command: 'npm test -- --watch=false', status: testDone ? 'done' : 'running', exit: testDone ? 0 : null, sinceMs: Math.round(Math.max(0, t - 8) * 1000), quietMs: null, open: false, tail: [], tailNote: '' },
+  ]
+  return { items, more: 0, running: testDone ? 1 : 2 }
+}
+
 // What the demo's turn has done by second t: the prompt lands at 1s, the run ends at 28s
 const TURN_START = 1
 const TURN_END = 28
@@ -101,6 +113,8 @@ export function demoState(t) {
     changes: demoChanges(t),
     gate: demoGate(t),
     receipt: demoReceipt(t, cost),
+    mode: 'auto',
+    shells: demoShells(t),
     breakdown: demoBreakdown(ctx),
     compact: t > 13.5 ? { count: 1, agoMs: Math.round((t - 13.5) * 60000), trigger: 'auto', before: 160000, after: 34000 } : null,
     cache: { ratio: 94, warm: true, leftMs: (4 * 60 - (t % 30) * 8) * 1000 },

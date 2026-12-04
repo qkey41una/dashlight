@@ -1,6 +1,6 @@
 {
   "name": "dashlight",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "dashlight: a live dashboard for Claude Code. Model, context, plan limits, tools, todos, agents and the markdown files Claude reads, in one panel",
   "license": "MIT",
   "author": {
@@ -126,6 +126,18 @@
       "type": "boolean",
       "title": "Show what fills the context window",
       "description": "One bar split into system, MCP, memory files and messages, read from the same estimate /context uses",
+      "default": true
+    },
+    "show_shells": {
+      "type": "boolean",
+      "title": "Show background shells",
+      "description": "Background commands seen in this session, each a line you can press to open its output, and a button in the band that opens the dashboard. Read from the session's transcript, so a change in its format hides them",
+      "default": true
+    },
+    "show_mode": {
+      "type": "boolean",
+      "title": "Show the permission mode",
+      "description": "auto, accept edits, plan, bypass or dont ask, in the header and the band; nothing for the ordinary mode",
       "default": true
     },
     "show_changes": {

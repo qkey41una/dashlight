@@ -55,6 +55,11 @@ function gauge(img, x, y, w, frac, color) {
 // "153k/1M": tokens in thousands, a million-token window as 1M
 const kilo = (n) => (n >= 1000000 ? Math.round(n / 100000) / 10 + 'M' : Math.round(n / 1000) + 'k')
 
+// The permission mode as the footer says it: nothing for the ordinary one, since that says nothing
+export const MODE_LABEL = { auto: 'auto', acceptEdits: 'accept edits', plan: 'plan', bypassPermissions: 'bypass', dontAsk: "don't ask" }
+export const modeColor = (mode) => ({ auto: C.purple, acceptEdits: C.amber, plan: C.blue, bypassPermissions: C.red, dontAsk: C.amber }[mode] || C.dim)
+export const modeText = (mode) => (settings.features.mode && MODE_LABEL[mode]) || ''
+
 // The colours and names of the context groups, in the order /context lists them
 export const MIX_LABEL = { system: 'system', mcp: 'mcp', memory: 'memory', messages: 'messages', buffer: 'buffer' }
 export const groupColor = (id) => ({ system: C.soft, mcp: C.purple, memory: C.amber, messages: C.orange, buffer: C.dim }[id] || C.soft)
@@ -611,6 +616,11 @@ function header(img, view, w) {
   if (view.effort) {
     text(img, view.effort, x, y, C.dim)
     x += (view.effort.length + 1) * CW
+  }
+  const mode = modeText(view.mode)
+  if (mode && x + (mode.length + 1) * CW < w * 0.55) {
+    text(img, mode, x, y, modeColor(view.mode))
+    x += (mode.length + 1) * CW
   }
   if (view.switched) x += pill(img, x, y, fit(view.switched.from + ' > ' + view.switched.to, 24 * CW), { color: C.amber, fill: C.amber, fillAlpha: 0.14, textColor: C.amber }) + 6
 

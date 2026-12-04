@@ -58,14 +58,15 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellRows, toggleShell } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
-import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan, money } from '../hooks/deck-img.js'
+import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan, money, modeText } from '../hooks/deck-img.js'
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
+import { parseTranscript, shellStatus, tailLines, stripAnsi } from '../hooks/shells.js'
 import { settings, COLORS, PALETTES, applyOptions, parseHex, pickTheme, resolveRenderer } from '../hooks/settings.js'
 import { textRows } from '../hooks/deck-text.js'
 
@@ -1402,12 +1403,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '3c65fa3b:640x968',
-  'dark-64x44-end': 'cde46bd8:640x902',
-  'light-64x40-run': 'ba9a773a:640x880',
-  'dark-50x26-narrow': 'e0612a9c:500x572',
+  'dark-64x44-run': '56e71d5d:640x968',
+  'dark-64x44-end': '1434fb82:640x902',
+  'light-64x40-run': 'b5e28a27:640x880',
+  'dark-50x26-narrow': 'b70e114d:500x572',
   'dark-64x40-empty': '63eaa679:640x638',
-  'solid-64x30-run': 'ae6d1b26:640x660',
+  'solid-64x30-run': 'bb7ea00a:640x660',
   // GOLDEN-END
 }
 
@@ -1541,4 +1542,227 @@ test('the window row stays put at every pane height, whether or not a tool is ru
     })
     expect(seen, 'budget ' + budget).toEqual([true, true])
   }
+})
+
+// ---------------------------------------------------------------------------------------------
+// Background shells and the permission mode, read from the transcript
+const J = (o: any) => JSON.stringify(o)
+const launchLines = (id: string, path: string, cmd: string, tid = 'tu-' + id) => [
+  J({ type: 'assistant', timestamp: '2026-12-04T10:00:00Z', message: { content: [{ type: 'tool_use', id: tid, name: 'Bash', input: { command: cmd, run_in_background: true } }] } }),
+  J({ type: 'user', timestamp: '2026-12-04T10:00:01Z', toolUseResult: { backgroundTaskId: id, backgroundOutputPath: path }, message: { content: [{ type: 'tool_result', tool_use_id: tid, content: 'Command running in background with ID: ' + id + '. Output is being written to: ' + path + '.' }] } }),
+]
+const noticeText = (id: string, status: string, summary: string) => '<task-notification><task-id>' + id + '</task-id><status>' + status + '</status><summary>' + summary + '</summary></task-notification>'
+
+test('the transcript parser finds launches, the three kinds of end notice, and the last permission mode', async () => {
+  const text = [
+    ...launchLines('b1', '/tmp/t/b1.output', 'npm run dev'),
+    ...launchLines('b2', '/tmp/t/b2.output', 'npm test'),
+    J({ type: 'queue-operation', operation: 'enqueue', content: noticeText('b2', 'completed', 'Background command "npm test" completed (exit code 0)') }),
+    J({ type: 'permission-mode', permissionMode: 'plan' }),
+    J({ type: 'permission-mode', permissionMode: 'auto' }),
+    J({ type: 'attachment', attachment: { type: 'queued_command', prompt: noticeText('b3', 'completed', 'Background command "x" completed (exit code 2)') } }),
+    J({ type: 'user', origin: { kind: 'task-notification' }, message: { content: noticeText('b4', 'killed', 'stopped') } }),
+    'not json at all',
+    '{"broken": ',
+  ].join('\n')
+  const r = parseTranscript(text, false)
+  expect(r.launches.map((l: any) => [l.id, l.path, l.command])).toEqual([['b1', '/tmp/t/b1.output', 'npm run dev'], ['b2', '/tmp/t/b2.output', 'npm test']])
+  expect(r.launches[0].at).toBe(Date.parse('2026-12-04T10:00:01Z'))
+  expect(r.notices.get('b2')).toEqual({ status: 'done', exit: 0 })
+  expect(r.notices.get('b3')).toEqual({ status: 'failed', exit: 2 }) // completed, but a non-zero exit
+  expect(r.notices.get('b4')).toEqual({ status: 'stopped', exit: null })
+  expect(r.notices.has('b1')).toBe(false)
+  expect(r.mode).toBe('auto') // the last one wins
+  // a chunk that starts mid-file: its first line may be cut and is skipped
+  expect(parseTranscript('{"type":"permission-mode","permissionMode":"plan"}\n' + J({ type: 'permission-mode', permissionMode: 'auto' }), true).mode).toBe('auto')
+  expect(parseTranscript('', false)).toEqual({ notices: new Map(), launches: [], mode: null })
+  expect(parseTranscript(undefined as any, false).launches).toEqual([])
+  // a launch with only the text of the result
+  const onlyText = [J({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: [{ type: 'text', text: 'Command running in background with ID: zz9. Output is being written to: /tmp/o/zz9.output. You will be notified' }] }] } })].join('\n')
+  expect(parseTranscript(onlyText, false).launches[0]).toMatchObject({ id: 'zz9', path: '/tmp/o/zz9.output' })
+})
+
+test('a status this build does not know is an ended shell with no exit code claimed', async () => {
+  expect(shellStatus('completed', 'x (exit code 0)')).toEqual({ status: 'done', exit: 0 })
+  expect(shellStatus('stopped', '')).toEqual({ status: 'stopped', exit: null })
+  expect(shellStatus('mystery', '')).toEqual({ status: 'ended', exit: null })
+  expect(shellStatus(undefined, undefined)).toEqual({ status: 'ended', exit: null })
+})
+
+test('output lines lose colour codes, blanks and length', async () => {
+  expect(stripAnsi('\u001b[32mok\u001b[0m \u001b[1;31mfail\u001b[0m\r')).toBe('ok fail')
+  expect(tailLines('a\n\n  \nb\u001b[2K\nc', 2, 10)).toEqual(['b', 'c'])
+  expect(tailLines('x'.repeat(50), 1, 10)).toEqual(['xxxxxxxxx…'])
+  expect(tailLines('', 3, 10)).toEqual([])
+})
+
+const NOW = 100 * 60000
+const shellFake = (files: Record<string, { size: number; mtimeMs: number; text: string }>, transcript: string) =>
+  fake$({
+    clock: { now: async () => NOW, every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
+    session: { info: async () => ({ transcriptPath: '/t.jsonl' }) },
+    fs: {
+      stat: async (p: string) => {
+        if (p === '/t.jsonl') return { size: transcript.length, mtimeMs: NOW }
+        if (!files[p]) throw new Error('ENOENT')
+        return files[p]
+      },
+      read: async (p: string, o: any) => {
+        if (p === '/t.jsonl') return transcript.slice(o.offset, o.offset + o.length)
+        if (!files[p]) throw new Error('denied')
+        return files[p].text.slice(o.offset, o.offset + o.length)
+      },
+    },
+  })
+
+test('after a reload only the shells that are still writing are taken on; a stale or missing one is not', async () => {
+  resetDeck()
+  const transcript = [
+    ...launchLines('live', '/tmp/t/live.output', 'npm run dev'),
+    ...launchLines('old', '/tmp/t/old.output', 'sleep 9999'), // no end notice, but its output stopped long ago
+    ...launchLines('gone', '/tmp/t/gone.output', 'make'), // no end notice and no output file
+    ...launchLines('fin', '/tmp/t/fin.output', 'npm test'),
+    J({ type: 'queue-operation', operation: 'enqueue', content: noticeText('fin', 'completed', 'completed (exit code 0)') }),
+    J({ type: 'permission-mode', permissionMode: 'auto' }),
+  ].join('\n')
+  const $ = shellFake({ '/tmp/t/live.output': { size: 5, mtimeMs: NOW - 60000, text: 'hello' }, '/tmp/t/old.output': { size: 5, mtimeMs: NOW - 40 * 60000, text: 'stale' }, '/tmp/t/fin.output': { size: 2, mtimeMs: NOW, text: 'ok' } }, transcript)
+  await refreshTranscript($)
+  const v = snapshot(NOW)
+  expect(v.shells.items.map((i: any) => [i.id, i.status])).toEqual([['live', 'running']])
+  expect(v.shells.running).toBe(1)
+  expect(v.mode).toBe('auto')
+})
+
+test('a shell this mod saw start ends on its notice, goes quiet when its output stops, and stops on TaskStop', async () => {
+  resetDeck()
+  const files: any = { '/tmp/t/a.output': { size: 3, mtimeMs: NOW - 60000, text: 'abc' }, '/tmp/t/b.output': { size: 3, mtimeMs: NOW - 30 * 60000, text: 'abc' } }
+  let transcript = ''
+  const $ = shellFake(files, transcript)
+  const result = (id: string) => ({ result: { backgroundTaskId: id, backgroundOutputPath: '/tmp/t/' + id + '.output' } })
+  await onToolStart($, { tool: 'Bash', command: 'one', tool_use_id: 'u1' })
+  await onToolEnd($, { tool: 'Bash', command: 'one', tool_use_id: 'u1' }, result('a'))
+  await onToolStart($, { tool: 'Bash', command: 'two', tool_use_id: 'u2' })
+  await onToolEnd($, { tool: 'Bash', command: 'two', tool_use_id: 'u2' }, result('b'))
+  await onToolStart($, { tool: 'Bash', command: 'three', tool_use_id: 'u3' })
+  await onToolEnd($, { tool: 'Bash', command: 'three', tool_use_id: 'u3' }, result('c'))
+  expect(snapshot(NOW).shells.running).toBe(3)
+  // b's output has not moved for 30 minutes: quiet, and not counted as running; a is fine; c has no file
+  await refreshTranscript($)
+  let by = Object.fromEntries(snapshot(NOW).shells.items.map((i: any) => [i.id, i.status]))
+  expect(by.a).toBe('running')
+  expect(by.b).toBe('quiet')
+  expect(snapshot(NOW).shells.running).toBeLessThan(3)
+  // a's notice arrives in the transcript
+  transcript = J({ type: 'queue-operation', operation: 'enqueue', content: noticeText('a', 'completed', 'completed (exit code 1)') })
+  const $2 = shellFake(files, transcript)
+  await refreshTranscript($2)
+  by = Object.fromEntries(snapshot(NOW).shells.items.map((i: any) => [i.id, i.status + ':' + i.exit]))
+  expect(by.a).toBe('failed:1')
+  // TaskStop ends b by hand
+  await onToolStart($, { tool: 'TaskStop', task_id: 'b', tool_use_id: 'u4' })
+  await onToolEnd($, { tool: 'TaskStop', task_id: 'b', tool_use_id: 'u4' }, { result: { message: 'ok' } })
+  expect(snapshot(NOW).shells.items.find((i: any) => i.id === 'b').status).toBe('stopped')
+  // a TaskStop that failed ends nothing
+  await onToolEnd($, { tool: 'TaskStop', task_id: 'c', tool_use_id: 'u5' }, { result: undefined, isError: true })
+  expect(snapshot(NOW).shells.items.find((i: any) => i.id === 'c').status).not.toBe('stopped')
+})
+
+test('an opened shell shows the end of its output with keys and colour codes removed, and is refused quietly', async () => {
+  resetDeck()
+  const text = 'start\n\u001b[32mbuilt\u001b[0m\nAPI_TOKEN=abc123secret\nlast line'
+  const $ = shellFake({ '/tmp/t/a.output': { size: text.length, mtimeMs: NOW, text } }, '')
+  await onToolEnd($, { tool: 'Bash', command: 'build', tool_use_id: 'u1' }, { result: { backgroundTaskId: 'a', backgroundOutputPath: '/tmp/t/a.output' } })
+  await toggleShell($, 'a')
+  const open = snapshot(NOW).shells.items[0]
+  expect(open.open).toBe(true)
+  expect(open.tail).toEqual(['start', 'built', 'API_TOKEN=***', 'last line'])
+  expect(shellRows(snapshot(NOW))).toBe(1 + 6) // its line, and always six rows for the output
+  await toggleShell($, 'a')
+  expect(shellRows(snapshot(NOW))).toBe(1)
+  // a file this mod may not read: the line stays, with the reason
+  resetDeck()
+  const $2 = shellFake({}, '')
+  await onToolEnd($2, { tool: 'Bash', command: 'build', tool_use_id: 'u1' }, { result: { backgroundTaskId: 'z', backgroundOutputPath: '/private/tmp/z.output' } })
+  await toggleShell($2, 'z')
+  expect(snapshot(NOW).shells.items[0].tailNote).toBe('output not readable')
+})
+
+test('a shell line is a button in the pane: pressing it opens the output, pressing again folds it', { options: { renderer: 'text' } }, async ($, on) => {
+  mock.clock(on)
+  resetDeck()
+  on('tool.call', () => ({ result: { stdout: '', backgroundTaskId: 'bg1', backgroundOutputPath: '/tmp/t/bg1.output' } }))
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', tool_use_id: 'u1' })
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  expect(await ui.find({ key: 'dashlight-shell:bg1' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /npm run dev/ })).toBeDefined()
+  await ui.press({ key: 'dashlight-shell:bg1' })
+  // the test environment has no file system, so the open line says why there is nothing to show
+  expect(await ui.find({ type: 'Text', text: /output not readable/ })).toBeDefined()
+  await ui.press({ key: 'dashlight-shell:bg1' })
+  expect(await ui.find({ type: 'Text', text: /output not readable/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the band offers a shell button while one runs, and pressing it opens the dashboard', async ($, on) => {
+  mock.clock(on)
+  resetDeck()
+  const opened: any[] = []
+  on('ui.open', ($: any, e: any) => {
+    opened.push(e)
+    return { value: { isPlaced: true } }
+  })
+  on('tool.call', () => ({ result: { stdout: '', backgroundTaskId: 'bg1', backgroundOutputPath: '/tmp/t/bg1.output' } }))
+  const ui0 = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui0.find({ key: 'dashlight-shells-band' })).toBeUndefined() // no shell: no button
+  await ui0.unmount()
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', tool_use_id: 'u1' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ key: 'dashlight-shells-band' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /shell ×1/ })).toBeDefined()
+  await ui.press({ key: 'dashlight-shells-band' })
+  expect(opened.length).toBe(1)
+  expect(opened[0].id).toBe('deck')
+  await ui.unmount()
+})
+
+test('shells and the permission mode each have a switch', async () => {
+  resetDeck()
+  await onToolEnd(fake$(), { tool: 'Bash', command: 'npm run dev', tool_use_id: 'u1' }, { result: { backgroundTaskId: 'bg1', backgroundOutputPath: '/tmp/t/bg1.output' } })
+  applyOptions({ show_shells: false })
+  expect(shellRows(snapshot(NOW))).toBe(0)
+  applyOptions({})
+  expect(shellRows(snapshot(NOW))).toBe(1)
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  expect(textRows({ Box: el('Box'), Text: el('Text') }, demoState(14), 14000).map(flat).join('\n')).toContain(' auto')
+  applyOptions({ show_mode: false })
+  expect(textRows({ Box: el('Box'), Text: el('Text') }, demoState(14), 14000).map(flat).join('\n')).not.toMatch(/high auto/)
+  applyOptions({})
+})
+
+test('the permission mode is the last switch in the transcript, else the settings\' default, else nothing', async () => {
+  const withSettings = (transcript: string, read: () => Promise<any>) => {
+    const $ = shellFake({}, transcript)
+    $.settings = { read }
+    return $
+  }
+  // no entry in the transcript: the default from the settings (a session that never switched)
+  resetDeck()
+  await refreshTranscript(withSettings('', async () => ({ defaultMode: 'auto', allow: ['Bash(ls)'] })))
+  expect(snapshot(NOW).mode).toBe('auto')
+  // a switch the transcript records beats the default
+  resetDeck()
+  await refreshTranscript(withSettings(J({ type: 'permission-mode', permissionMode: 'plan' }), async () => ({ defaultMode: 'auto' })))
+  expect(snapshot(NOW).mode).toBe('plan')
+  // settings that cannot be read, or hold no default: no mode is claimed
+  resetDeck()
+  await refreshTranscript(withSettings('', async () => { throw new Error('no') }))
+  expect(snapshot(NOW).mode).toBe('')
+  resetDeck()
+  await refreshTranscript(withSettings('', async () => undefined))
+  expect(snapshot(NOW).mode).toBe('')
+  // only the ordinary mode has nothing to say
+  expect(modeText('default')).toBe('')
+  expect(modeText('auto')).toBe('auto')
+  expect(modeText('bypassPermissions')).toBe('bypass')
 })
