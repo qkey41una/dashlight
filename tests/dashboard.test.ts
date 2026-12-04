@@ -1,0 +1,564 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+const HOME = '/home/u'
+
+test('a tool call passes through untouched', async ($, on) => {
+  on('tool.call', () => ({ result: 'ok' }))
+  const out = await $.tool.call({ tool: 'Read', file_path: HOME + '/proj/notes.md' })
+  expect(out.result).toBe('ok')
+})
+
+
+
+
+
+
+
+
+const DECK = {
+  plugin: 'dashlight',
+  component: 'Pane',
+  requestId: 'deck',
+  viewport: { columns: 140, rows: 60 },
+  props: {
+    title: 'Deck',
+    isFocused: true,
+    bodyColumns: 100,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 50 },
+    view: {},
+  },
+} as const
+
+test('the dashboard draws a picture and the last prompt', async ($, on) => {
+  mock.clock(on)
+  on('ui.blit', () => ({ value: {} }))
+  on('turn.start', ($: any, e: any) => ({ turnId: e.turnId }))
+  const started = await $.turn.start({ turnId: 't1', text: 'Move the API to Rust' })
+  expect(started.turnId).toBe('t1')
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  expect(await ui.find({ type: 'Image' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Move the API to Rust' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the demo animates the dashboard', async ($, on) => {
+  const clock = mock.clock(on)
+  const blits: any[] = []
+  on('ui.blit', ($: any, e: any) => {
+    blits.push(e)
+    return { value: {} }
+  })
+  on('command.register', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  await $.command.run({ command: 'deck-demo', args: '' })
+  await clock.advance(1000)
+  expect(blits.length).toBeGreaterThan(3)
+  await ui.unmount()
+})
+
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv } from '../hooks/deck-live.js'
+import { scanEnv } from '../hooks/env.js'
+import { bashNotes } from '../hooks/bash-notes.js'
+import { drawDeckImage, pickAgents, layoutPills } from '../hooks/deck-img.js'
+import { encodePng } from '../hooks/png.js'
+import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
+import { demoState } from '../hooks/deck-demo.js'
+import { settings, COLORS, PALETTES, applyOptions, parseHex, pickTheme, resolveRenderer } from '../hooks/settings.js'
+import { textRows } from '../hooks/deck-text.js'
+
+test('credentials are masked before they are drawn', async () => {
+  expect(redact('curl -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def"')).not.toContain('eyJhbGci')
+  expect(redact('export API_KEY=sk-abcdefghijklmnop1234')).not.toContain('abcdefghijklmnop1234')
+  expect(redact('nothing secret here')).toBe('nothing secret here')
+})
+
+test('model ids become short names, and a date is not a version', async () => {
+  expect(prettyModel('claude-sonnet-5-5')).toBe('Sonnet 5.5')
+  expect(prettyModel('claude-opus-4-20250514')).toBe('Opus 4')
+  expect(prettyModel('claude-3-5-sonnet-20241022')).toBe('Sonnet 3.5')
+})
+
+test('a shell command marks only the files it writes', async () => {
+  expect(bashNotes('cat a.md > b.md')).toEqual([['a.md', 'read'], ['b.md', 'write']])
+  expect(bashNotes('cp a.md b.md')).toEqual([['a.md', 'read'], ['b.md', 'write']])
+  expect(bashNotes('mv old.md new.md')).toEqual([['new.md', 'write']])
+  expect(bashNotes('sed -n 1,5p a.md && cat b.md')).toEqual([['a.md', 'read'], ['b.md', 'read']])
+})
+
+test('the dashboard picture fits its pane in every layout', async () => {
+  for (const [cols, rows] of [[100, 44], [50, 46], [70, 30], [90, 12]]) {
+    const { img, rows: used } = drawDeckImage(demoState(12), 12000, cols, rows, {})
+    expect(img.w).toBe(cols * CW)
+    expect(img.h).toBe(used * CH)
+    expect(used).toBeLessThanOrEqual(rows)
+  }
+})
+
+test('text at a fractional row lands where it should, not elsewhere', async () => {
+  const img = createImage(300, 60, 0)
+  pxText(img, 'consult', 38, 10.5, 0xffffff)
+  let min = 1e9
+  let max = -1
+  for (let y = 0; y < 60; y++) {
+    for (let x = 0; x < 300; x++) {
+      if (img.data[(y * 300 + x) * 4] > 40) {
+        min = Math.min(min, x)
+        max = Math.max(max, x)
+      }
+    }
+  }
+  expect(min).toBeGreaterThanOrEqual(38)
+  expect(max).toBeLessThan(38 + 7 * CW)
+})
+
+test('the PNG encoder writes a valid, much smaller file', async () => {
+  const w = 400
+  const h = 200
+  const img = createImage(w, h, 0x0a0a0e)
+  pxText(img, 'hello', 20, 20, 0xffffff)
+  const png = encodePng(img.data, w, h)
+  expect(Array.from(png.slice(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+  expect(png.length).toBeLessThan(w * h * 4 * 0.1)
+})
+
+test('a missing cost does not break the dashboard', async ($, on) => {
+  mock.clock(on)
+  on('ui.blit', () => ({ value: {} }))
+  on('session.measure', () => ({ changed: [] }))
+  await $.session.measure({ context: { window: 200000 }, rateLimits: [{ kind: 'five_hour' }], cost: {}, changed: [] })
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  expect(await ui.find({ type: 'Image' })).toBeDefined()
+  await ui.unmount()
+})
+
+
+
+test('secrets with underscores, quotes and flags are masked whole', async () => {
+  for (const input of [
+    'export GITHUB_TOKEN=ghp_abcdefghijklmnop1234',
+    'DB_PASSWORD=hunter2 ./run',
+    'curl -H "Authorization: Basic dXNlcjpwYXNz"',
+    'AWS_SECRET_ACCESS_KEY="abc def ghi"',
+    'tool --token s3cr3tvalue --other ok',
+  ]) {
+    const out = redact(input)
+    for (const leak of ['abcdefghijklmnop1234', 'hunter2', 'dXNlcjpwYXNz', 'abc def', 's3cr3tvalue']) expect(out).not.toContain(leak)
+  }
+  expect(redact('tool --other ok')).toBe('tool --other ok')
+})
+
+test('a copy to a folder leaves the .md source a read, and lookalike names are ignored', async () => {
+  expect(bashNotes('cp plan.md /tmp/backup/')).toEqual([['plan.md', 'read']])
+  expect(bashNotes('cp plan.md copy.md')).toEqual([['plan.md', 'read'], ['copy.md', 'write']])
+  expect(bashNotes('rm notes.md.bak && cat readme.mdx')).toEqual([])
+})
+
+test('only a real refusal counts as denied', async () => {
+  expect(isDenied({ deny: 'no' })).toBe(true)
+  expect(isDenied({ deny: false })).toBe(false)
+  expect(isDenied({ deny: null })).toBe(false)
+  expect(isDenied({ result: 'ok' })).toBe(false)
+  expect(isDenied(undefined)).toBe(false)
+})
+
+test('the dashboard keeps running and recent agents when space is short', async () => {
+  const agents = [
+    { id: 'a', status: 'done' }, { id: 'b', status: 'done' }, { id: 'c', status: 'running' },
+    { id: 'd', status: 'done' }, { id: 'e', status: 'running' },
+  ]
+  expect(pickAgents(agents, 3).map((a: any) => a.id)).toEqual(['c', 'd', 'e'])
+  expect(pickAgents(agents, 0)).toEqual([])
+  expect(pickAgents(agents, 9)).toHaveLength(5)
+})
+
+
+// A stand-in for `$` that the live-state functions need: a clock and a redraw request
+function fake$(over: any = {}) {
+  let t = 1000
+  return { clock: { now: async () => t, every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) }, ui: { invalidate() {} }, tick: (ms: number) => (t += ms), ...over } as any
+}
+
+test('tools are counted once each, failures apart, and show as running while in flight', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onToolStart($, { tool: 'Bash', tool_use_id: 'a', command: 'npm test' })
+  expect(snapshot(2000).tools.running).toHaveLength(1)
+  expect(snapshot(2000).tools.running[0].name).toBe('Bash')
+  await onToolEnd($, { tool: 'Bash', tool_use_id: 'a', command: 'npm test' }, { result: 'ok' })
+  await onToolStart($, { tool: 'Bash', tool_use_id: 'b', command: 'ls' })
+  await onToolEnd($, { tool: 'Bash', tool_use_id: 'b', command: 'ls' }, { result: 'ok' })
+  await onToolStart($, { tool: 'Bash', tool_use_id: 'c', command: 'false' })
+  await onToolEnd($, { tool: 'Bash', tool_use_id: 'c', command: 'false' }, { result: 'x', isError: true })
+  // a call that threw leaves no result behind, and must not stay "running"
+  await onToolStart($, { tool: 'Read', tool_use_id: 'd', file_path: '/x/a.md' })
+  await onToolEnd($, { tool: 'Read', tool_use_id: 'd', file_path: '/x/a.md' }, undefined)
+  // a subagent's calls are not the main loop's
+  await onToolStart($, { tool: 'Grep', tool_use_id: 'e', agentId: 'sub1', pattern: 'x' })
+  await onToolEnd($, { tool: 'Grep', tool_use_id: 'e', agentId: 'sub1', pattern: 'x' }, { result: 'ok' })
+  const v = snapshot(3000)
+  expect(v.tools.running).toHaveLength(0)
+  expect(v.tools.counts.find((c: any) => c.name === 'Bash' && c.ok > 0).ok).toBe(2)
+  expect(v.tools.counts.find((c: any) => c.name === 'Bash' && c.fail > 0).fail).toBe(1)
+  expect(v.tools.counts.find((c: any) => c.name === 'Read' && c.fail > 0).fail).toBe(1)
+  expect(v.tools.counts.some((c: any) => c.name === 'Grep')).toBe(false)
+})
+
+test('todo progress comes from the TodoWrite input', async () => {
+  resetDeck()
+  const $ = fake$()
+  const todos = [
+    { content: 'a', status: 'completed', activeForm: 'Doing a' },
+    { content: 'b', status: 'in_progress', activeForm: 'Doing b' },
+    { content: 'c', status: 'pending', activeForm: 'Doing c' },
+  ]
+  await onToolStart($, { tool: 'TodoWrite', tool_use_id: 't', todos })
+  await onToolEnd($, { tool: 'TodoWrite', tool_use_id: 't', todos }, { result: 'ok' })
+  expect(snapshot(2000).todos).toEqual({ done: 1, total: 3, current: 'Doing b' })
+})
+
+test('markdown files are listed by kind, with a count and read or saved', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onDoc($, '/home/u/proj/docs/a.md', 'read')
+  await onDoc($, '/home/u/proj/docs/a.md', 'read')
+  await onDoc($, '/home/u/.claude/rules/style.md', 'read')
+  await onDoc($, '/home/u/.claude/skills/kb-ingest/SKILL.md', 'read')
+  await onDoc($, '/home/u/proj/CLAUDE.md', 'write')
+  await onDoc($, '/home/u/.claude/projects/-home-u-proj/memory/MEMORY.md', 'read')
+  const v = snapshot(2000)
+  const by = (name: string) => v.docs.find((d: any) => d.name === name)
+  expect(by('docs/a.md')).toMatchObject({ type: 'doc', count: 2, kind: 'read' })
+  expect(by('rules/style.md').type).toBe('rule')
+  expect(by('kb-ingest/SKILL.md').type).toBe('skill')
+  expect(by('CLAUDE.md')).toMatchObject({ type: 'claude', kind: 'write' })
+  expect(by('MEMORY.md').type).toBe('memory')
+  expect(v.docsTotals).toEqual({ read: 5, write: 1 })
+})
+
+test('a model switch is noticed and shown for a while', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onTurnStep($, { model: 'claude-sonnet-5-5', effort: 'high' })
+  expect(snapshot(1000).switched).toBe(null)
+  $.tick(5000)
+  await onTurnStep($, { model: 'claude-opus-5-5', effort: 'high' })
+  const v = snapshot(7000)
+  expect(v.model).toBe('Opus 5.5')
+  expect(v.switched).toEqual({ from: 'Sonnet 5.5', to: 'Opus 5.5' })
+  expect(snapshot(200000).switched).toBe(null)
+})
+
+test('rate limits keep their window name and reset time, and none shows as none', async () => {
+  resetDeck()
+  const $ = fake$()
+  expect(snapshot(1000).limits).toEqual([])
+  const in2h = new Date(Date.now() + 2 * 3600000).toISOString()
+  await onMeasure($, {
+    context: { window: 200000, percent: 12.4, tokens: 24800 },
+    cost: { usd: 0.5 },
+    rateLimits: [{ kind: 'five_hour', percentUsed: 23.5, resetsAt: in2h }, { kind: 'seven_day', percentUsed: 7 }],
+  })
+  const v = snapshot(2000)
+  expect(v.limits.map((l: any) => l.label)).toEqual(['5h', '7d'])
+  expect(v.limits[0].pct).toBe(24)
+  expect(v.limits[0].resetsInMs).toBeGreaterThan(1.9 * 3600000)
+  expect(v.limits[1].resetsInMs).toBe(null)
+  expect(v.ctx.pct).toBe(12)
+})
+
+test('configuration counts follow claude-hud: files, folders and which scope', async () => {
+  const files: Record<string, string> = {
+    '/h/.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [], Stop: [] }, mcpServers: { a: {} } }),
+    '/h/.claude.json': JSON.stringify({ mcpServers: { b: {}, gone: {} }, disabledMcpServers: ['gone'] }),
+    '/p/.claude/settings.json': JSON.stringify({ hooks: { Stop: [] }, mcpServers: { a: {} } }),
+    '/p/.claude/settings.local.json': JSON.stringify({ disabledMcpjsonServers: ['off'] }),
+    '/p/.mcp.json': JSON.stringify({ mcpServers: { c: {}, off: {} } }),
+  }
+  const dirs: Record<string, any[]> = {
+    '/h/.claude/rules': [{ name: 'one.md', kind: 'file' }, { name: 'sub', kind: 'dir' }, { name: 'note.txt', kind: 'file' }],
+    '/h/.claude/rules/sub': [{ name: 'two.md', kind: 'file' }],
+    '/p/.claude/rules': [{ name: 'three.md', kind: 'file' }],
+  }
+  const present = new Set(['/h/.claude/CLAUDE.md', '/p/CLAUDE.md', '/p/CLAUDE.local.md', '/p/.claude/CLAUDE.md', ...Object.keys(files)])
+  const $: any = {
+    fs: {
+      read: async (p: string) => {
+        if (files[p] === undefined) throw new Error('missing')
+        return files[p]
+      },
+      exists: async (p: string) => present.has(p),
+      list: async (p: string) => {
+        if (!dirs[p]) throw new Error('missing')
+        return dirs[p]
+      },
+    },
+  }
+  const r = await scanEnv($, '/h', '/p', '/h/.claude')
+  expect(r.claudeMd).toBe(4) // user, project, local, .claude/CLAUDE.md
+  expect(r.rules).toBe(3) // one, sub/two, project three
+  // user: a + b (gone is disabled); project: a (same name, counted again) + c (off is disabled)
+  expect(r.mcp).toBe(4)
+  expect(r.hooks).toBe(3) // PreToolUse + Stop from user, Stop from project
+  expect(r.unreadable).toBe(false)
+})
+
+test('a configuration file too large to read is reported, not counted as zero', async () => {
+  const $: any = {
+    fs: {
+      read: async () => {
+        throw new Error('over 4 MiB')
+      },
+      exists: async (p: string) => p === '/h/.claude.json',
+      list: async () => {
+        throw new Error('missing')
+      },
+    },
+  }
+  const r = await scanEnv($, '/h', '', '/h/.claude')
+  expect(r.unreadable).toBe(true)
+})
+
+test('git: a branch with changes, a detached head, and not a repository', async () => {
+  resetDeck()
+  const run = (answers: Record<string, any>) => fake$({ process: { run: async (argv: string[]) => answers[argv.slice(1).join(' ')] ?? { exitCode: 1, stdout: '' } } })
+  await refreshGit(run({ 'branch --show-current': { exitCode: 0, stdout: 'main\n' }, 'status --porcelain': { exitCode: 0, stdout: ' M a.txt\n' } }), '/p')
+  expect(snapshot(1000)).toMatchObject({ branch: 'main', dirty: true })
+  await refreshGit(run({ 'branch --show-current': { exitCode: 0, stdout: '\n' }, 'rev-parse --short HEAD': { exitCode: 0, stdout: 'abc1234\n' }, 'status --porcelain': { exitCode: 0, stdout: '' } }), '/p')
+  expect(snapshot(1000)).toMatchObject({ branch: 'abc1234', dirty: false })
+  await refreshGit(run({ 'branch --show-current': { exitCode: 128, stdout: '' } }), '/nowhere')
+  expect(snapshot(1000)).toMatchObject({ branch: '', dirty: false })
+})
+
+test('quoted JSON keys, URL passwords and curl -u are masked', async () => {
+  expect(redact('curl -d \'{"password": "hunter2"}\' https://api')).not.toContain('hunter2')
+  expect(redact('mysql://root:secret@db/x')).not.toContain('secret')
+  expect(redact('curl -u bob:pw123 https://x')).not.toContain('pw123')
+  expect(redact('git clone https://github.com/a/b')).toBe('git clone https://github.com/a/b')
+})
+
+test('the tool pills never take more than two rows, and say how many are hidden', async () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ text: '\u2713 Tool' + i + ' \u00d7' + (i + 1), kind: 'ok' }))
+  const lay = layoutPills(items, 480, 2)
+  expect(lay.rows).toBeLessThanOrEqual(2)
+  expect(lay.hidden).toBeGreaterThan(0)
+  expect(lay.placed[lay.placed.length - 1].item.kind).toBe('more')
+  expect(layoutPills(items.slice(0, 3), 480, 2).hidden).toBe(0)
+})
+
+test('file names with other scripts keep their readable part', async () => {
+  expect(fit('CRR\u91cd\u6784\u65b9\u6848.md', 500)).toBe('CRR~.md')
+  expect(fit('plain-name.md', 500)).toBe('plain-name.md')
+})
+
+
+
+
+test('colour options accept six hex digits and ignore anything else', async () => {
+  expect(parseHex('#d97757')).toBe(0xd97757)
+  expect(parseHex('  3FE08A ')).toBe(0x3fe08a)
+  expect(parseHex('red')).toBe(null)
+  expect(parseHex('#12345')).toBe(null)
+  expect(parseHex('')).toBe(null)
+  applyOptions({ color_main: '#112233', color_error: 'nonsense' })
+  expect(COLORS.orange).toBe(0x112233)
+  expect(COLORS.red).toBe(PALETTES.dark.red)
+  applyOptions({})
+  expect(COLORS.orange).toBe(PALETTES.dark.orange)
+})
+
+test('the theme follows the choice, or Claude Code when set to auto', async () => {
+  expect(pickTheme('light', 'dark')).toBe('light')
+  expect(pickTheme('dark', 'light')).toBe('dark')
+  expect(pickTheme('auto', 'light')).toBe('light')
+  expect(pickTheme('auto', 'dark-daltonized')).toBe('dark')
+  expect(pickTheme('auto', undefined)).toBe('dark')
+  applyOptions({ theme: 'light' })
+  expect(COLORS.text).toBe(PALETTES.light.text)
+  applyOptions({})
+})
+
+test('the renderer is picked from the terminal unless the user chose', async () => {
+  expect(resolveRenderer('auto', { TERM_PROGRAM: 'ghostty' })).toBe('image')
+  expect(resolveRenderer('auto', { TERM_PROGRAM: 'WezTerm' })).toBe('image')
+  expect(resolveRenderer('auto', { TERM: 'xterm-kitty' })).toBe('image')
+  expect(resolveRenderer('auto', { TERM_PROGRAM: 'Apple_Terminal' })).toBe('text')
+  expect(resolveRenderer('auto', { TERM_PROGRAM: 'ghostty', TMUX: '/tmp/tmux-1/default,1,0' })).toBe('text')
+  expect(resolveRenderer('auto', { TERM_PROGRAM: 'ghostty', SSH_CONNECTION: '1 2 3 4' })).toBe('text')
+  expect(resolveRenderer('text', { TERM_PROGRAM: 'ghostty' })).toBe('text')
+  expect(resolveRenderer('image', {})).toBe('image')
+})
+
+test('switching parts off makes the picture shorter', async () => {
+  applyOptions({})
+  const all = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  applyOptions({ show_tools: false, show_todos: false, show_config_counts: false, show_docs: false, show_agents: false })
+  const some = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  applyOptions({})
+  expect(some).toBeLessThan(all)
+})
+
+test('the background is transparent unless the user asks for a solid one', async () => {
+  applyOptions({})
+  const clear = drawDeckImage(demoState(14), 14000, 50, 34, {}).img
+  expect(clear.data[(3 * clear.w + 3) * 4 + 3]).toBe(0)
+  applyOptions({ background: 'solid' })
+  const solid = drawDeckImage(demoState(14), 14000, 50, 34, {}).img
+  expect(solid.data[(3 * solid.w + 3) * 4 + 3]).toBe(255)
+  applyOptions({})
+})
+
+test('the text version shows the same facts, and honours the switches', async () => {
+  applyOptions({})
+  const calls: string[] = []
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const els = { Box: el('Box'), Text: el('Text') }
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const text = textRows(els, demoState(14), 14000).map(flat).join('\n')
+  for (const want of ['Opus 5.5', 'context', '5h', '7d', 'CLAUDE.md', 'hooks', 'Bash', 'docs']) expect(text).toContain(want)
+  applyOptions({ show_limits: false, show_docs: false, show_tools: false })
+  const less = textRows(els, demoState(14), 14000).map(flat).join('\n')
+  expect(less).not.toContain('7d')
+  expect(less).not.toContain('docs')
+  expect(less).not.toContain('Bash')
+  applyOptions({})
+})
+
+test('with the text renderer the pane holds text and no picture', { options: { renderer: 'text' } }, async ($, on) => {
+  mock.clock(on)
+  on('ui.blit', () => ({ value: {} }))
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  expect(await ui.find({ type: 'Image' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /context/ })).toBeDefined()
+  await ui.unmount()
+  applyOptions({})
+})
+
+test('the dashboard pane opens transparent by default', async ($, on) => {
+  const seen: any[] = []
+  on('command.register', () => ({ value: undefined }))
+  on('ui.open', ($: any, e: any) => {
+    seen.push(e)
+    return { value: { isPlaced: true } }
+  })
+  await $.command.run({ command: 'deck', args: '' })
+  expect(seen[0].backgroundColor).toBe('transparent')
+})
+
+test('the dashboard pane is left solid when the user asks for a solid background', { options: { background: 'solid' } }, async ($, on) => {
+  const seen: any[] = []
+  on('command.register', () => ({ value: undefined }))
+  on('ui.open', ($: any, e: any) => {
+    seen.push(e)
+    return { value: { isPlaced: true } }
+  })
+  await $.command.run({ command: 'deck', args: '' })
+  expect(seen[0].backgroundColor).toBeUndefined()
+  applyOptions({})
+})
+
+test('the shell parser keeps quotes, prefixes and command words straight', async () => {
+  expect(bashNotes('grep tee plan.md')).toEqual([['plan.md', 'read']])
+  expect(bashNotes('sudo mv a.md b.md')).toEqual([['b.md', 'write']])
+  expect(bashNotes('FOO=1 touch x.md')).toEqual([['x.md', 'write']])
+  expect(bashNotes('echo "a; b" > x.md')).toEqual([['x.md', 'write']])
+  expect(bashNotes('rm gone.md')).toEqual([])
+  expect(bashNotes('sed -i s/a/b/ n.md')).toEqual([['n.md', 'write']])
+  expect(bashNotes('sed -n 1p n.md')).toEqual([['n.md', 'read']])
+})
+
+
+test('a number that follows a token-like name is not masked, a password flag is', async () => {
+  expect(redact('max_tokens=4096')).toBe('max_tokens=4096')
+  expect(redact('mysql -u root -pSECRET db')).not.toContain('SECRET')
+  expect(redact('export API_TOKEN=abc123xyz')).not.toContain('abc123xyz')
+})
+
+
+// True when two pictures hold exactly the same bytes
+function sameBytes(a: Uint8Array, b: Uint8Array) {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+test('switching docs off hides the card in the two column layout, and limits off in the short strip', async () => {
+  applyOptions({})
+  // At t=1 the advisor is idle, so the left column has room for the docs card
+  const withDocs = drawDeckImage(demoState(1), 1000, 100, 46, {}).img.data
+  applyOptions({ show_docs: false })
+  const withoutDocs = drawDeckImage(demoState(1), 1000, 100, 46, {}).img.data
+  expect(sameBytes(withDocs, withoutDocs)).toBe(false)
+  applyOptions({})
+  const stripOn = drawDeckImage(demoState(14), 14000, 90, 12, {}).img.data
+  applyOptions({ show_limits: false })
+  const stripOff = drawDeckImage(demoState(14), 14000, 90, 12, {}).img.data
+  expect(sameBytes(stripOn, stripOff)).toBe(false)
+  applyOptions({})
+})
+
+test('in text mode the demo paints no pictures', { options: { renderer: 'text' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const blits: any[] = []
+  on('ui.blit', ($: any, e: any) => {
+    blits.push(e)
+    return { value: {} }
+  })
+  on('command.register', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  await $.command.run({ command: 'deck-demo', args: '' })
+  await clock.advance(4000)
+  expect(blits.length).toBe(0)
+  await ui.unmount()
+  applyOptions({})
+})
+
+test('a markdown file the model reads, and a tool it runs, show up in the dashboard', { options: { renderer: 'text' } }, async ($, on) => {
+  mock.clock(on)
+  on('ui.blit', () => ({ value: {} }))
+  on('tool.call', () => ({ result: 'ok' }))
+  const out = await $.tool.call({ tool: 'Read', file_path: '/home/u/proj/docs/architecture.md' })
+  expect(out.result).toBe('ok')
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /docs\/architecture\.md/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Bash/ })).toBeDefined()
+  await ui.unmount()
+  applyOptions({})
+})
+
+test('a number is only spared when the name is a count, and a secret is masked to its end', async () => {
+  expect(redact('password=12345678')).not.toContain('12345678')
+  expect(redact('export TOKEN=98765432')).not.toContain('98765432')
+  expect(redact('max_tokens=4096')).toBe('max_tokens=4096')
+  expect(redact("curl 'https://x?api_key=ab&cd123'")).not.toContain('cd123')
+  expect(redact('PASSWORD=a,b123')).not.toContain('b123')
+})
+
+test('old model ids with a version and no minor read as a name', async () => {
+  expect(prettyModel('claude-3-sonnet-20240229')).toBe('Sonnet 3')
+  expect(prettyModel('claude-3-opus-20240229')).toBe('Opus 3')
+  expect(prettyModel('claude-sonnet-5-5')).toBe('Sonnet 5.5')
+})
+
+test('the shell parser ignores printed text, globs and redirects, and follows git mv', async () => {
+  expect(bashNotes('git commit -m "fix docs.md"')).toEqual([])
+  expect(bashNotes('ls *.md')).toEqual([])
+  expect(bashNotes('echo "see notes.md" > log.txt')).toEqual([])
+  expect(bashNotes('sed -i.bak s/a/b/ x.md')).toEqual([['x.md', 'write']])
+  expect(bashNotes('cp a.md b.md > /dev/null')).toEqual([['a.md', 'read'], ['b.md', 'write']])
+  expect(bashNotes('git mv a.md b.md')).toEqual([['b.md', 'write']])
+  expect(bashNotes('cat "my note.md"')).toEqual([['my note.md', 'read']])
+  expect(bashNotes('echo hi > "out.md"')).toEqual([['out.md', 'write']])
+})
+
+test('the session starts even when the display set-up fails', async ($, on) => {
+  on('session.start', () => ({ cwd: '/work' }))
+  on('command.register', () => ({ value: undefined }))
+  // Every environment read is refused: the set-up cannot finish, the session must still start
+  on('env.get', () => ({ deny: 'no environment' }))
+  const result = await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  expect(result.cwd).toBe('/work')
+})
