@@ -962,16 +962,22 @@ test('readings come in every 20 seconds at most, a jump comes in at once, and th
   expect(w.trends[0].values[0]).toBe(20)
 })
 
-test('the trend row is switchable and is the first thing a short pane gives up', async () => {
+test('the trend lines sit on the bars: no row of their own, nothing to drop in a short pane, and a switch removes them', async () => {
   applyOptions({})
-  const withTrends = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  const on = drawDeckImage(demoState(14), 14000, 50, 60, {})
   applyOptions({ show_trends: false })
-  const without = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  const off = drawDeckImage(demoState(14), 14000, 50, 60, {})
   applyOptions({})
-  expect(withTrends).toBeGreaterThan(without)
-  // squeezed, the picture keeps its essentials and drops the trend row before anything else
-  const tight = drawDeckImage(demoState(14), 14000, 50, 17, {}).rows
-  expect(tight).toBeLessThanOrEqual(17)
+  // the same height either way: the lines cost no row, so a short pane cannot lose them
+  expect(on.rows).toBe(off.rows)
+  // but the picture differs where the lines are drawn
+  let diff = 0
+  const a = on.img.data
+  const b = off.img.data
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff++
+  expect(diff).toBeGreaterThan(500)
+  // squeezed hard, the picture still fits the pane
+  expect(drawDeckImage(demoState(14), 14000, 50, 17, {}).rows).toBeLessThanOrEqual(17)
 })
 
 test('the text version draws the trend as block characters, and respects the switch', async () => {

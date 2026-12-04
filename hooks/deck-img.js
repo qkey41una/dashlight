@@ -195,6 +195,11 @@ export function turnPieces(r, changes) {
 function hudRows(view, now) {
   const rows = []
   const limits = view.limits || []
+  // The trend lines sit on the bars themselves, so they never cost a row of their own
+  const trendFor = (label) => (settings.features.trends && (view.trends || []).find((t) => t.label === label)) || null
+  // Every bar keeps the same length when any of them carries a line, so their ends stay aligned
+  const hasTrends = Boolean(trendFor('ctx') || trendFor('5h'))
+  const SPARK_W = (w) => Math.min(96, Math.floor(w * 0.2))
 
   // Usage: context, then every rate-limit window
   rows.push({
@@ -206,7 +211,11 @@ function hudRows(view, now) {
       const stat = view.ctx.pct + '%  ' + Math.round(view.ctx.tokens / 1000) + 'k/' + Math.round(view.ctx.window / 1000) + 'k'
       text(img, 'context', x, y, C.dim)
       const bx = x + 8 * CW
-      bar(img, bx, y + 7, Math.max(20, w - 8 * CW - textWidth(stat) - 10), 8, frac, frac > 0.8 ? C.red : frac > 0.6 ? C.amber : C.orange)
+      const tr = trendFor('ctx')
+      const sw = hasTrends ? SPARK_W(w) + 12 : 0
+      const bw = Math.max(20, w - 8 * CW - textWidth(stat) - 10 - sw)
+      bar(img, bx, y + 7, bw, 8, frac, frac > 0.8 ? C.red : frac > 0.6 ? C.amber : C.orange)
+      if (tr) sparkline(img, bx + bw + 12, y, SPARK_W(w), { ...tr, bare: true })
       text(img, stat, x + w - textWidth(stat), y, C.text)
     },
   })
@@ -232,7 +241,11 @@ function hudRows(view, now) {
         const reset = shortSpan(l.resetsInMs)
         const stat = l.pct + '%' + (out ? '  out ' + out : reset ? '  ' + reset : '')
         text(img, l.label, x, y, C.dim)
-        bar(img, x + 8 * CW, y + 7, Math.max(20, w - 8 * CW - textWidth(stat) - 10), 8, l.pct / 100, l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue)
+        const tr = trendFor(l.label)
+        const sw = hasTrends ? SPARK_W(w) + 12 : 0
+        const bw = Math.max(20, w - 8 * CW - textWidth(stat) - 10 - sw)
+        bar(img, x + 8 * CW, y + 7, bw, 8, l.pct / 100, l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue)
+        if (tr) sparkline(img, x + 8 * CW + bw + 12, y, SPARK_W(w), { ...tr, bare: true })
         text(img, stat, x + w - textWidth(stat), y, out ? C.amber : C.text, 1, Boolean(out))
       },
     })
@@ -390,21 +403,6 @@ function hudRows(view, now) {
     })
   }
 
-  // Trends: context and the 5 hour window over the last hour, as small lines. The last row of the
-  // block, so it is the first to go when the pane is short.
-  const trends = settings.features.trends ? view.trends || [] : []
-  if (trends.length > 0) {
-    rows.push({
-      g: 'usage',
-      p: 2,
-      h: 1,
-      draw(img, x, y, w) {
-        const gap = 14
-        const each = Math.floor((w - gap * (trends.length - 1)) / trends.length)
-        trends.forEach((t, i) => sparkline(img, x + i * (each + gap), y, each, t))
-      },
-    })
-  }
   return rows
 }
 
@@ -422,9 +420,10 @@ export function trendScale(values) {
 function sparkline(img, x, y, w, t) {
   const last = t.values[t.values.length - 1]
   const color = t.kind === 'ctx' ? (last > 80 ? C.red : last > 60 ? C.amber : C.orange) : last > 80 ? C.red : last > 60 ? C.amber : C.blue
-  text(img, t.label, x, y, C.dim)
-  const x0 = x + (t.label.length + 1) * CW
-  const sw = Math.max(20, w - (t.label.length + 1) * CW)
+  const lead = t.bare ? 0 : (t.label.length + 1) * CW
+  if (!t.bare) text(img, t.label, x, y, C.dim)
+  const x0 = x + lead
+  const sw = Math.max(20, w - lead)
   const top = y + 3
   const h = CH - 8
   const scaled = trendScale(t.values)
@@ -705,7 +704,10 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
 
   // Three cards at the top, with air between them; when the pane is short, setup goes first
   const plan = hudPlan(view, now, W - 2 * PAD, ['usage', 'activity', 'setup'], wide ? 16 : Math.max(9, Math.floor(rows * 0.45)))
-  y += Math.ceil((hudCards(img, view, now, PAD, y * CH + 4, W - 2 * PAD, plan) + 10) / CH)
+  // Positions from here on are in pixels with a fixed gap, not rounded to text rows: every card is
+  // the same distance from the one above
+  const cardsTop = y * CH + 6
+  y = (cardsTop + hudCards(img, view, now, PAD, cardsTop, W - 2 * PAD, plan) + GROUP_GAP) / CH
 
   const graphRows = wide ? wideGraph(img, view, now, cols, rows, y) : stackGraph(img, view, now, cols, rows, y)
   const used = Math.min(rows, graphRows)
