@@ -62,12 +62,12 @@ import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolS
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
-import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan, money, modeText } from '../hooks/deck-img.js'
+import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan, money, modeText, gateShape, INSET_X, INSET_Y, H_ROWS3, H_AGENT } from '../hooks/deck-img.js'
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
 import { parseTranscript, shellStatus, tailLines, stripAnsi } from '../hooks/shells.js'
-import { settings, COLORS, PALETTES, applyOptions, parseHex, pickTheme, resolveRenderer } from '../hooks/settings.js'
+import { settings, COLORS, PALETTES, contrastRatio, behindCard, TEXT_COLOURS, MIN_TEXT_CONTRAST, applyOptions, parseHex, pickTheme, resolveRenderer } from '../hooks/settings.js'
 import { textRows } from '../hooks/deck-text.js'
 
 test('credentials are masked before they are drawn', async () => {
@@ -1403,12 +1403,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': 'baae8233:640x946',
-  'dark-64x44-end': '13308174:640x946',
-  'light-64x40-run': 'b5e28a27:640x880',
-  'dark-50x26-narrow': 'b70e114d:500x572',
-  'dark-64x40-empty': '07a7231f:640x880',
-  'solid-64x30-run': 'bb7ea00a:640x660',
+  'dark-64x44-run': 'c1a8407f:640x946',
+  'dark-64x44-end': '13c24e69:640x946',
+  'light-64x40-run': '4e3cbcf4:640x880',
+  'dark-50x26-narrow': 'b3899404:500x572',
+  'dark-64x40-empty': '9d5fccce:640x880',
+  'solid-64x30-run': '7f74dc6c:640x660',
   // GOLDEN-END
 }
 
@@ -1448,21 +1448,43 @@ test('the scenes are deterministic: drawing twice gives the same pixels', async 
   applyOptions({})
 })
 
-test('every theme preset is a whole palette that reads: text on its panel, and each accent colour', async () => {
-  const lum = (c: number) => {
-    const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
-    return 0.2126 * f((c >> 16) & 255) + 0.7152 * f((c >> 8) & 255) + 0.0722 * f(c & 255)
-  }
-  const ratio = (a: number, b: number) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+test('every palette reads: each text colour reaches 4.5:1 on the card as it is actually drawn (HIG, text up to 17 pt)', async () => {
   const keys = Object.keys(PALETTES.dark)
   expect(Object.keys(PALETTES)).toEqual(['dark', 'light', 'tokyo-night', 'catppuccin-mocha', 'gruvbox-dark', 'nord', 'dracula', 'catppuccin-latte', 'solarized-light'])
+  expect(MIN_TEXT_CONTRAST).toBe(4.5)
   for (const [name, p] of Object.entries(PALETTES) as [string, any][]) {
     expect(Object.keys(p).sort(), name).toEqual([...keys].sort())
-    expect(ratio(p.text, p.panel), name + ' text').toBeGreaterThanOrEqual(4.5)
-    expect(ratio(p.soft, p.panel), name + ' soft').toBeGreaterThanOrEqual(4.5)
-    expect(ratio(p.dim, p.panel), name + ' dim').toBeGreaterThanOrEqual(3)
-    for (const k of ['orange', 'purple', 'blue', 'green', 'red', 'amber']) expect(ratio(p[k], p.panel), name + ' ' + k).toBeGreaterThanOrEqual(3)
+    // the card is the panel at 55% over the terminal's background; a solid background makes it the opaque panel
+    for (const role of TEXT_COLOURS) {
+      expect(contrastRatio(p[role], behindCard(p)), name + ' ' + role + ' on the translucent card').toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(p[role], p.panel), name + ' ' + role + ' on the solid card').toBeGreaterThanOrEqual(4.5)
+    }
   }
+})
+
+test('permission checks differ by shape as well as colour (HIG: convey information with more than colour alone)', async () => {
+  const masks: Record<string, string> = {}
+  for (const kind of ['allowed', 'approved', 'pending', 'denied']) {
+    const img = { w: 9, h: 12, data: new Uint8Array(9 * 12 * 4) }
+    gateShape(img, kind, 0, 0, 9, 12, 1)
+    // the shape alone: which pixels are drawn, and how strongly, ignoring the colour
+    masks[kind] = Array.from({ length: 9 * 12 }, (_, i) => Math.round(img.data[i * 4 + 3] / 32)).join(',')
+  }
+  const kinds = Object.keys(masks)
+  for (let i = 0; i < kinds.length; i++) for (let j = i + 1; j < kinds.length; j++) expect(masks[kinds[i]], kinds[i] + ' vs ' + kinds[j]).not.toBe(masks[kinds[j]])
+  // and the text version has a glyph for each
+  applyOptions({})
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const gateLine = textRows({ Box: el('Box'), Text: el('Text') }, demoState(22), 22000).map(flat).find((l: string) => l.startsWith('gate '))!
+  for (const glyph of ['\u25aa', '\u25c6', '\u2717']) expect(gateLine).toContain(glyph)
+})
+
+test('one inset: a card has the same space above its first row as below its last, and heights come from the content', async () => {
+  expect(INSET_X).toBe(16)
+  expect(INSET_Y).toBe(12)
+  expect(H_ROWS3).toBe(3 * CH + 2 * INSET_Y) // three rows, the same inset above and below
+  expect(H_AGENT).toBe(3 * CH + (CH - 4) + 2 * INSET_Y) // three rows and a row of chips
 })
 
 test('a theme is picked by name, auto follows Claude Code, and anything else falls back to auto', async () => {
@@ -1874,4 +1896,14 @@ test('a background shell is watched from the moment it starts, not only when the
   await onToolEnd($, { tool: 'Bash', command: 'ls', tool_use_id: 'u2' }, { result: { stdout: 'x' } }) // not a background call
   expect(timers).toBe(1)
   resetDeck()
+})
+
+test('a narrow pane keeps its docs card: a title and one entry are enough, so a small loss of height does not drop it', async () => {
+  applyOptions({ theme: 'dark' })
+  const withDocs = drawDeckImage(demoState(22), 22000, 64, 26, {})
+  applyOptions({ theme: 'dark', show_docs: false })
+  const without = drawDeckImage(demoState(22), 22000, 64, 26, {})
+  applyOptions({})
+  expect(withDocs.rows).toBe(26) // the card fills what is left
+  expect(without.rows).toBeLessThan(26) // and without it that space is unused
 })

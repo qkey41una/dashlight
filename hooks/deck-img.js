@@ -19,10 +19,24 @@ const MAX_ROWS = 64
 const MAX_COLS = 120
 const PAD = 2
 
+// SPACING. HIG asks for aligned elements and consistent spacing (it names no grid, so these numbers are
+// this picture's own): every card is inset the same on the left and right, the same above the first row and
+// below the last, and has the same corner. Heights come from the content, not from a round number.
+export const INSET_X = 16 // left and right, inside a card
+export const INSET_Y = 12 // above the first row and below the last
+const R_CARD = 12 // a card's corner
+const R_INNER = 6 // a row or box inside a card
+const TEXT_X = INSET_X + 16 // the text column of a card that has a status dot hanging in the gutter
+const DOT_R = 4.5
+export const H_ROWS3 = 3 * CH + 2 * INSET_Y // a card of three text rows: 90
+// the least a docs card can be: its title row and one entry, with the inset above and below
+const DOCS_MIN = 2 * CH + 2 * INSET_Y
+export const H_AGENT = 3 * CH + (CH - 4) + 2 * INSET_Y // three rows and a row of chips: 108
+
 // ------------------------------------------------------------------ small pieces
 
 function card(img, x, y, w, h, accent, active) {
-  roundRect(img, x, y, w, h, 10, {
+  roundRect(img, x, y, w, h, R_CARD, {
     fill: C.panel,
     fillAlpha: settings.panelAlpha,
     glow: active ? accent : undefined,
@@ -32,7 +46,7 @@ function card(img, x, y, w, h, accent, active) {
     stroke: active ? accent : C.line,
     strokeAlpha: active ? 0.95 : 0.4,
   })
-  if (active) roundRect(img, x + 1, y + 1, w - 2, h - 2, 9, { fill: accent, fillAlpha: 0.05 })
+  if (active) roundRect(img, x + 1, y + 1, w - 2, h - 2, R_CARD - 1, { fill: accent, fillAlpha: 0.05 })
 }
 
 // A gauge: a round track with quarter ticks, the fill, and a small lit point at its head
@@ -101,7 +115,7 @@ function mixRow(img, x, y, w, b) {
     text(img, t, lx + 12, ly, C.soft)
     lx += 12 + textWidth(t) + 12
   }
-  if (note) text(img, note, x + w - textWidth(note), ly, C.amber, 0.9)
+  if (note) text(img, note, x + w - textWidth(note), ly, C.amber)
 }
 
 // One meter: label, gauge, an optional trend line, then two right-aligned columns (the figure, and what
@@ -125,16 +139,39 @@ function meterRow(img, x, y, w, m) {
 // A subagent slot with nobody in it: the same size as a card, drawn faint, so that an agent appearing
 // fills it instead of adding a box and moving everything below
 function emptySlot(img, x, y, w, h, label) {
-  roundRect(img, x, y, w, h, 12, { stroke: C.line, strokeAlpha: 0.28 })
-  text(img, fit(label, w - 36), x + 18, y + Math.floor((h - CH) / 2), C.dim, 0.7)
+  roundRect(img, x, y, w, h, R_CARD, { stroke: C.line, strokeAlpha: 0.28 })
+  text(img, fit(label, w - 2 * INSET_X), x + INSET_X, y + Math.floor((h - CH) / 2), C.dim)
 }
 
-function statusDot(img, cx, cy, color, active, now) {
+// The dot hangs in the card's left gutter: its left edge is the card's inset, the same line the first
+// column of every other card's text starts on. `row` is the y of the text row it belongs to.
+// A permission check as a small cell. HIG: convey information with more than colour alone, with distinct
+// shapes in addition to colour. So each kind has its own shape as well as its own colour:
+//   allowed   a solid cell         approved  a solid cell with a hole      (a rule let it through; a person did)
+//   pending   a half-filled cell   denied    an empty outline with a slash (waiting; refused)
+export function gateShape(img, kind, x, y, w, h, alpha) {
+  const color = kind === 'allowed' ? C.green : kind === 'approved' ? C.blue : kind === 'pending' ? C.amber : C.red
+  if (kind === 'allowed') roundRect(img, x, y, w, h, 2.5, { fill: color, fillAlpha: 0.92 * alpha })
+  else if (kind === 'approved') {
+    roundRect(img, x, y, w, h, 2.5, { fill: color, fillAlpha: 0.92 * alpha })
+    disc(img, x + w / 2, y + h / 2, 1.7, C.panel, alpha)
+  } else if (kind === 'pending') {
+    roundRect(img, x, y, w, h, 2.5, { stroke: color, strokeAlpha: alpha })
+    roundRect(img, x + 1, y + h / 2, w - 2, h / 2 - 1, 1.5, { fill: color, fillAlpha: 0.92 * alpha })
+  } else {
+    roundRect(img, x, y, w, h, 2.5, { stroke: color, strokeAlpha: alpha })
+    strokeLine(img, x + 2, y + h - 3, x + w - 2, y + 3, color, alpha, 1.4)
+  }
+}
+
+function statusDot(img, x, row, color, active, now) {
+  const cx = x + INSET_X + DOT_R
+  const cy = row + CH / 2
   if (active) {
     const pulse = 0.5 + 0.5 * Math.sin(now / 260)
-    disc(img, cx, cy, 4.5, color, 1, 6 + 3 * pulse, 0.35)
+    disc(img, cx, cy, DOT_R, color, 1, 6 + 3 * pulse, 0.35)
   } else {
-    disc(img, cx, cy, 4.5, color, 0.55)
+    disc(img, cx, cy, DOT_R, color, 0.55)
   }
 }
 
@@ -325,7 +362,7 @@ function hudRows(view, now) {
       h: 1,
       draw(img, x, y, w) {
         text(img, 'limits', x, y, C.dim)
-        text(img, fit('- no plan limits reported yet', w - 8 * CW), x + 8 * CW, y, C.dim, 0.8)
+        text(img, fit('- no plan limits reported yet', w - 8 * CW), x + 8 * CW, y, C.dim)
       },
     })
   }
@@ -367,7 +404,7 @@ function hudRows(view, now) {
         else {
           text(img, 'window', x, y, C.dim)
           roundRect(img, x + 8 * CW, y + 6, w - 8 * CW, 10, 5, { fill: C.track })
-          text(img, 'reading what fills the window', x + 8 * CW, y + CH, C.dim, 0.8)
+          text(img, 'reading what fills the window', x + 8 * CW, y + CH, C.dim)
         }
       },
     })
@@ -434,7 +471,7 @@ function hudRows(view, now) {
       draw(img, x, y, w) {
         if (items.length === 0) {
           text(img, 'tools', x, y, C.dim)
-          text(img, 'none yet', x + 8 * CW, y, C.dim, 0.8)
+          text(img, 'none yet', x + 8 * CW, y, C.dim)
           return
         }
         pillFlow(img, x, y, w, items, (im, cx, cy, it) => {
@@ -461,7 +498,7 @@ function hudRows(view, now) {
       draw(img, x, y, w) {
         if (!view.receipt) {
           text(img, 'turn', x, y, C.dim)
-          text(img, 'waiting for a task', x + 5 * CW, y, C.dim, 0.8)
+          text(img, 'waiting for a task', x + 5 * CW, y, C.dim)
           return
         }
         const pieces = turnPieces(view.receipt, view.changes)
@@ -496,7 +533,7 @@ function hudRows(view, now) {
         const t = view.todos
         if (!t || t.total === 0) {
           text(img, '▸', x, y, C.dim)
-          text(img, 'no todo list', x + CW + 4, y, C.dim, 0.8)
+          text(img, 'no todo list', x + CW + 4, y, C.dim)
           return
         }
         text(img, '▸', x, y, C.orange)
@@ -516,27 +553,26 @@ function hudRows(view, now) {
       draw(img, x, y, w) {
         if (!view.gate) {
           text(img, 'gate', x, y, C.dim)
-          text(img, 'no checks yet', x + 5 * CW, y, C.dim, 0.8)
+          text(img, 'no checks yet', x + 5 * CW, y, C.dim)
           return
         }
         const g = view.gate
         const kinds = [['allowed', C.green], ['approved', C.blue], ['pending', C.amber], ['denied', C.red]].filter(([k]) => g.counts[k] > 0)
-        const statW = kinds.reduce((s, [k]) => s + 16 + textWidth(String(g.counts[k])) + 8, 0)
+        const statW = kinds.reduce((s, [k]) => s + 14 + textWidth(String(g.counts[k])) + 8, 0)
         text(img, 'gate', x, y, C.dim)
         const x0 = x + 5 * CW
         const room = Math.max(0, w - 5 * CW - statW - 8)
         const maxCells = Math.floor(room / 12)
         for (const [i, cell] of g.cells.slice(Math.max(0, g.cells.length - maxCells)).entries()) {
-          const color = cell.status === 'allowed' ? C.green : cell.status === 'approved' ? C.blue : cell.status === 'pending' ? C.amber : C.red
           const pulse = cell.status === 'pending' ? 0.55 + 0.45 * Math.sin(now / 300) : 1
-          roundRect(img, x0 + i * 12, y + 5, 9, 12, 2.5, { fill: color, fillAlpha: (cell.sub ? 0.4 : 0.9) * pulse })
+          gateShape(img, cell.status, x0 + i * 12, y + 5, 9, 12, (cell.sub ? 0.45 : 1) * pulse)
         }
         let sx = x + w - statW
-        for (const [k, color] of kinds) {
-          disc(img, sx + 5, y + CH / 2, 4, color, 0.9)
+        for (const [k] of kinds) {
+          gateShape(img, k, sx, y + (CH - 12) / 2 + 1, 9, 12, 1)
           const n = String(g.counts[k])
           text(img, n, sx + 14, y, C.soft)
-          sx += 16 + textWidth(n) + 8
+          sx += 14 + textWidth(n) + 8
         }
       },
     })
@@ -598,13 +634,13 @@ function sparkline(img, x, y, w, t) {
 //   activity  the turn, tools running and done, the todo in progress, permission checks
 //   setup     what is configured (CLAUDE.md, rules, MCP, hooks) and the prompt cache
 const GROUP_GAP = 12
-const ROW_GAP = 5 // air between the rows of a card
-const CARD_PAD = 10 // above the first row and below the last
+const ROW_GAP = 4 // air between the rows of a card
+const CARD_PAD = INSET_Y // above the first row and below the last
 
 // Which rows of the groups asked for fit in `budget` text rows, lowest priority dropped first, as
 // [{ group, rows }]. A card costs its rows, a little padding, and the gap to the next.
 export function hudPlan(view, now, w, groups, budget) {
-  const inner = w - 32
+  const inner = w - 2 * INSET_X
   const all = hudRows(view, now).map((r) => ({ ...r, h: r.measure ? r.measure(inner) : r.h }))
   const plan = groups.map((g) => ({ group: g, rows: all.filter((r) => r.g === g) })).filter((c) => c.rows.length > 0)
   // a card with no rows left costs nothing
@@ -623,17 +659,17 @@ const cardHeight = (c) => c.rows.reduce((t, r) => t + r.h * CH + ROW_GAP, 0) - R
 
 // Draw the cards and return the pixel height they took
 function hudCards(img, view, now, x, y, w, plan) {
-  const inner = w - 32
+  const inner = w - 2 * INSET_X
   let cy = y
   for (const c of plan) {
     const h = cardHeight(c)
-    roundRect(img, x, cy, w, h, 12, { fill: C.panel, fillAlpha: settings.panelAlpha, stroke: C.line, strokeAlpha: 0.4 })
+    roundRect(img, x, cy, w, h, R_CARD, { fill: C.panel, fillAlpha: settings.panelAlpha, stroke: C.line, strokeAlpha: 0.4 })
     let ry = cy + CARD_PAD
     c.rows.forEach((r, i) => {
       if (i > 0) {
-        for (let dx = 18; dx < w - 14; dx += 1) blend(img, x + dx, ry - Math.ceil(ROW_GAP / 2) - 1, C.line, 0.14)
+        for (let dx = INSET_X; dx < w - INSET_X; dx += 1) blend(img, x + dx, ry - Math.ceil(ROW_GAP / 2) - 1, C.line, 0.14)
       }
-      r.draw(img, x + 16, ry, inner)
+      r.draw(img, x + INSET_X, ry, inner)
       ry += r.h * CH + ROW_GAP
     })
     cy += h + GROUP_GAP
@@ -702,18 +738,20 @@ function effortLevel(effort) {
 function mainCard(img, x, y, w, h, view, now) {
   const active = view.main.status !== 'idle' && view.main.status !== 'done'
   card(img, x, y, w, h, C.orange, active)
-  statusDot(img, x + 18, y + CH / 2 + 8, C.orange, active, now)
+  const r1 = y + INSET_Y // the three text rows
+  const r2 = r1 + CH
+  const r3 = r2 + CH
+  statusDot(img, x, r1, C.orange, active, now)
   const title = (view.model || 'model') + ' · ' + (view.effort || '-')
   const status = view.main.status
-  const room = w - 44 - (status.length + 2) * CW
-  text(img, fit(title + (room > 24 * CW ? ' · main session' : ''), room), x + 32, y + 8, active ? C.orange : C.text, 1, true)
-  text(img, status, x + w - 14 - textWidth(status), y + 8, active ? C.orange : C.dim)
-  text(img, fit(view.main.task, w - 44), x + 32, y + 8 + CH, C.soft)
-  if (h >= 4 * CH) {
-    text(img, 'effort', x + 32, y + 8 + 2 * CH, C.dim)
-    const lvl = effortLevel(view.effort)
-    for (let i = 0; i < 5; i++) roundRect(img, x + 32 + 8 * CW + i * 18, y + 8 + 2 * CH + 7, 14, 8, 3, { fill: i < lvl ? C.orange : C.track })
-  }
+  const room = w - TEXT_X - INSET_X - (status.length + 2) * CW
+  text(img, fit(title + (room > 24 * CW ? ' · main session' : ''), room), x + TEXT_X, r1, active ? C.orange : C.text, 1, true)
+  text(img, status, x + w - INSET_X - textWidth(status), r1, active ? C.orange : C.dim)
+  text(img, fit(view.main.task, w - TEXT_X - INSET_X), x + TEXT_X, r2, C.soft)
+  text(img, 'effort', x + TEXT_X, r3, C.dim)
+  const lvl = effortLevel(view.effort)
+  // five capsules, centred on the text row
+  for (let i = 0; i < 5; i++) roundRect(img, x + TEXT_X + 8 * CW + i * 18, r3 + (CH - 8) / 2, 14, 8, 4, { fill: i < lvl ? C.orange : C.track })
 }
 
 // Folded to a few rows while idle; opens to show the three moments while it is consulting
@@ -721,28 +759,30 @@ function mainCard(img, x, y, w, h, view, now) {
 // the three moments always shown in a wide one, and room left under it for the docs. Consulting only
 // lights a moment up; it never resizes the card.
 function advisorHeight(view, compact, tight) {
-  return tight || compact ? 4 * CH : 8 * CH
+  // folded: three text rows. wide: the title block, the three moments, and the footer line
+  return tight || compact ? H_ROWS3 : INSET_Y + 2 * CH + 8 + 3 * (CH + 6) + CH + INSET_Y
 }
 
 function advisorCard(img, x, y, w, h, view, now, compact, tight) {
   const adv = view.advisor
   const active = adv.status === 'consulting'
   card(img, x, y, w, h, C.purple, active)
-  statusDot(img, x + 18, y + 8 + CH / 2 - 2, C.purple, active, now)
-  text(img, fit(adv.label + ' · on call', w - 44), x + 32, y + 8, active ? C.purple : C.text, 1, true)
-  text(img, fit(w >= 34 * CW ? '/advisor · reads the full session' : '/advisor · full session', w - 32), x + 18, y + 8 + CH, C.dim)
+  const r1 = y + INSET_Y
+  statusDot(img, x, r1, C.purple, active, now)
+  text(img, fit(adv.label + ' · on call', w - TEXT_X - INSET_X), x + TEXT_X, r1, active ? C.purple : C.text, 1, true)
+  text(img, fit(w >= 34 * CW ? '/advisor · reads the full session' : '/advisor · full session', w - TEXT_X - INSET_X), x + TEXT_X, r1 + CH, C.dim)
   if (compact || tight) {
     // Folded: one line, naming the moment that is open while it is consulting
     const lit = adv.chips.find((c) => c.lit)
     const line = active ? 'consulting · ' + (lit ? lit.label : 'reviewing') : 'consults ' + adv.consults + ' · idle'
-    text(img, fit(line, w - 32), x + 18, y + 8 + 2 * CH, active ? C.purple : C.dim, active ? 1 : 0.85)
+    text(img, fit(line, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 2 * CH, active ? C.purple : C.dim)
     return
   }
-  let cy = y + 8 + 2 * CH + 8
+  let cy = r1 + 2 * CH + 8
   adv.chips.forEach((chip) => {
-    const ch = CH
     const lit = chip.lit
-    roundRect(img, x + 12, cy, w - 24, ch, 8, {
+    // a row inside the card: its corner is the inner one, and its text starts a fixed step in
+    roundRect(img, x + INSET_X, cy, w - 2 * INSET_X, CH, R_INNER, {
       fill: lit ? C.purple : undefined,
       fillAlpha: 0.5,
       stroke: lit ? C.purple : chip.done ? mixColor(C.line, C.purple, 0.5) : C.line,
@@ -751,30 +791,33 @@ function advisorCard(img, x, y, w, h, view, now, compact, tight) {
       glowAlpha: 0.25,
       glowR: 10,
     })
-    text(img, fit((chip.done && !lit ? '+ ' : '') + chip.label, w - 48), x + 22, cy + (ch - CH) / 2, lit ? 0xffffff : chip.done ? C.soft : C.dim)
-    cy += ch + 6
+    text(img, fit((chip.done && !lit ? '+ ' : '') + chip.label, w - 2 * INSET_X - 20), x + INSET_X + 10, cy, lit ? 0xffffff : chip.done ? C.soft : C.dim)
+    cy += CH + 6
   })
-  text(img, 'consults ' + adv.consults + ' · moments inferred', x + 18, y + h - CH - 4, C.dim, 0.8)
+  text(img, 'consults ' + adv.consults + ' · moments inferred', x + INSET_X, y + h - INSET_Y - CH, C.dim)
 }
 
 function agentCard(img, x, y, w, h, a, now) {
   const accent = accentOf(a.kind)
   const active = a.status === 'running'
   card(img, x, y, w, h, accent, active)
-  statusDot(img, x + 18, y + 8 + CH / 2 - 2, accent, active, now)
-  text(img, fit(a.label + (w >= 30 * CW ? ' · ' + a.role : ''), w - 44), x + 32, y + 8, C.text, 1, true)
-  text(img, fit(a.role + ' · ' + a.task, w - 32), x + 18, y + 8 + CH, C.soft)
+  const r1 = y + INSET_Y
+  statusDot(img, x, r1, accent, active, now)
+  text(img, fit(a.label + (w >= 30 * CW ? ' · ' + a.role : ''), w - TEXT_X - INSET_X), x + TEXT_X, r1, C.text, 1, true)
+  text(img, fit(a.role + ' · ' + a.task, w - TEXT_X - INSET_X), x + TEXT_X, r1 + CH, C.soft)
   const sg = a.status === 'running' ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
   const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
-  text(img, fit(sg + ' ' + a.detail, w - 32), x + 18, y + 8 + 2 * CH, color)
-  if (a.chips && a.chips.length && h >= 4 * CH) {
-    let cx = x + 18
+  text(img, fit(sg + ' ' + a.detail, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 2 * CH, color)
+  if (a.chips && a.chips.length) {
+    let cx = x + TEXT_X
+    const cy = r1 + 3 * CH
     for (const ch of a.chips) {
       const wChip = (ch.label.length + 2) * CW
-      if (cx + wChip > x + w - 12) break
+      if (cx + wChip > x + w - INSET_X) break
       const done = ch.state === 'done'
-      roundRect(img, cx, y + 8 + 3 * CH, wChip, CH - 4, 7, { stroke: done ? C.green : ch.state === 'running' ? C.text : C.line, strokeAlpha: 0.9, fill: done ? C.green : undefined, fillAlpha: 0.12 })
-      text(img, ch.label, cx + CW, y + 8 + 3 * CH - 2, done ? C.green : ch.state === 'running' ? C.text : C.dim)
+      // capsules, like every other pill
+      roundRect(img, cx, cy, wChip, CH - 4, (CH - 4) / 2, { stroke: done ? C.green : ch.state === 'running' ? C.text : C.line, strokeAlpha: 0.9, fill: done ? C.green : undefined, fillAlpha: 0.12 })
+      text(img, ch.label, cx + CW, cy - 2, done ? C.green : ch.state === 'running' ? C.text : C.dim)
       cx += wChip + 6
     }
   }
@@ -784,20 +827,23 @@ function agentCard(img, x, y, w, h, a, now) {
 function docsCard(img, x, y, w, h, view) {
   card(img, x, y, w, h, C.line, false)
   const t = view.docsTotals || { read: 0, write: 0 }
-  text(img, fit('docs · ' + t.read + ' read · ' + t.write + ' saved', w - 28), x + 14, y + 6, C.soft, 1, true)
+  const top = y + INSET_Y
+  text(img, fit('docs · ' + t.read + ' read · ' + t.write + ' saved', w - 2 * INSET_X), x + INSET_X, top, C.soft, 1, true)
   const docs = view.docs || []
-  const n = Math.max(0, Math.floor((h - CH - 14) / CH))
+  const n = Math.max(0, Math.floor((h - 2 * INSET_Y) / CH) - 1)
   if (docs.length === 0) {
-    text(img, fit('no .md read yet', w - 28), x + 14, y + 6 + CH, C.dim, 0.8)
+    text(img, fit('no .md read yet', w - 2 * INSET_X), x + INSET_X, top + CH, C.dim)
     return
   }
+  const kindX = x + INSET_X + 2 * DOT_R + 6 // after the type dot, which sits on the inset
   docs.slice(0, n).forEach((d, i) => {
-    const yy = y + 6 + (i + 1) * CH
-    disc(img, x + 19, yy + CH / 2, 3.2, docColor(d.type))
-    text(img, d.kind === 'write' ? 'SAVED' : 'READ', x + 30, yy, d.kind === 'write' ? C.green : C.dim, 1, d.kind === 'write')
+    const yy = top + (i + 1) * CH
+    disc(img, x + INSET_X + 3.2, yy + CH / 2, 3.2, docColor(d.type))
+    text(img, d.kind === 'write' ? 'SAVED' : 'READ', kindX, yy, d.kind === 'write' ? C.green : C.dim, 1, d.kind === 'write')
     const count = d.count > 1 ? ' x' + d.count : ''
-    text(img, fit(d.name, w - 30 - 7 * CW - count.length * CW - 14), x + 30 + 7 * CW, yy, C.text)
-    if (count) text(img, count, x + w - 14 - count.length * CW, yy, C.dim)
+    const nameX = kindX + 7 * CW
+    text(img, fit(d.name, x + w - INSET_X - nameX - count.length * CW), nameX, yy, C.text)
+    if (count) text(img, count, x + w - INSET_X - count.length * CW, yy, C.dim)
   })
 }
 
@@ -881,9 +927,9 @@ function wideGraph(img, view, now, cols, rows, y0) {
   const advActive = view.advisor.status === 'consulting'
   const advH = advisorHeight(view, false, rows < 34)
   advisorCard(img, PAD, top, advCols * CW, advH, view, now, false, rows < 34)
-  mainCard(img, mainCol * CW, top, mainWpx, 4 * CH, view, now)
+  mainCard(img, mainCol * CW, top, mainWpx, H_ROWS3, view, now)
 
-  const my = top + 2 * CH
+  const my = top + Math.round(H_ROWS3 / 2)
   link(img, [[PAD + advCols * CW, my], [mainCol * CW, my]], C.purple, advActive, now)
   text(img, 'consult', PAD + advCols * CW + 6, my - CH - 2, advActive ? C.purple : C.dim)
 
@@ -892,11 +938,11 @@ function wideGraph(img, view, now, cols, rows, y0) {
   const shown = pickAgents(view.agents, n)
   const gap = 12
   const cw = Math.floor((mainWpx - gap * (n - 1)) / n)
-  const subTop = top + 4 * CH + 3 * CH
-  const subH = 6 * CH
+  const subTop = top + H_ROWS3 + 3 * CH
+  const subH = H_AGENT
   for (let i = shown.length; i < n; i++) emptySlot(img, mainCol * CW + i * (cw + gap), subTop, cw, subH, i === 0 && view.agents.length === 0 ? 'no subagents running' : 'free slot')
   const fromX = mainCol * CW + Math.floor(mainWpx / 2)
-  const fromY = top + 4 * CH
+  const fromY = top + H_ROWS3
   shown.forEach((a, i) => {
     const x = mainCol * CW + i * (cw + gap)
     const tx = x + Math.floor(cw / 2)
@@ -908,8 +954,9 @@ function wideGraph(img, view, now, cols, rows, y0) {
   const backTop = subTop + subH + Math.floor(1.5 * CH)
   const backW = Math.min(mainWpx, 32 * CW)
   const backX = mainCol * CW + Math.floor((mainWpx - backW) / 2)
-  card(img, backX, backTop, backW, 2 * CH, C.orange, verifying)
-  text(img, 'back to main · verify · ship', backX + 18, backTop + CH / 2, verifying ? C.text : C.dim)
+  const backH = CH + 2 * INSET_Y
+  card(img, backX, backTop, backW, backH, C.orange, verifying)
+  text(img, 'back to main · verify · ship', backX + INSET_X, backTop + INSET_Y, verifying ? C.text : C.dim)
   shown.forEach((a, i) => {
     const x = mainCol * CW + i * (cw + gap)
     const tx = x + Math.floor(cw / 2)
@@ -919,10 +966,10 @@ function wideGraph(img, view, now, cols, rows, y0) {
   })
 
   // Docs under the advisor, in whatever height is left on the left
-  const leftTop = top + advH + 12
-  const rightBottom = backTop + 2 * CH
+  const leftTop = top + advH + GROUP_GAP
+  const rightBottom = backTop + backH
   const leftRows = Math.floor((rightBottom - leftTop) / CH)
-  if (leftRows >= 4 && settings.features.docs) docsCard(img, PAD, leftTop, advCols * CW, leftRows * CH, view)
+  if (rightBottom - leftTop >= DOCS_MIN && settings.features.docs) docsCard(img, PAD, leftTop, advCols * CW, rightBottom - leftTop, view) // its bottom edge is the back card's
   return Math.ceil(rightBottom / CH) + 1
 }
 
@@ -940,7 +987,7 @@ function stackGraph(img, view, now, cols, rows, y0) {
 
   // advisor (folded unless it is consulting and there is room), then the main session. In a short pane
   // the advisor is the first thing to go, so the main card is never cut in half.
-  const advRoom = y + advisorHeight(view, true, rows < 34) + linkH + 4 * CH <= spaceRows
+  const advRoom = y + advisorHeight(view, true, rows < 34) + linkH + H_ROWS3 <= spaceRows
   if (f.advisor && advRoom) {
     const advH = advisorHeight(view, true, rows < 34)
     const advActive = view.advisor.status === 'consulting'
@@ -950,7 +997,7 @@ function stackGraph(img, view, now, cols, rows, y0) {
     text(img, 'consult', lineX + 14, y + Math.round(linkH / 2 - CH / 2), advActive ? C.purple : C.dim)
     y += linkH
   }
-  const mainH = 4 * CH
+  const mainH = H_ROWS3
   mainCard(img, left, y, wCard, mainH, view, now)
   y += mainH
 
@@ -958,7 +1005,7 @@ function stackGraph(img, view, now, cols, rows, y0) {
   // appears takes a slot; it does not add a card.
   if (f.agents) {
     y += linkH
-    const subH = 5 * CH
+    const subH = H_AGENT
     const slots = Math.min(rows >= 56 ? 2 : 1, Math.max(0, Math.floor((spaceRows - y) / (subH + linkH))))
     const shown = pickAgents(view.agents, slots)
     for (let i = 0; i < slots; i++) {
@@ -979,10 +1026,11 @@ function stackGraph(img, view, now, cols, rows, y0) {
 
   // docs in what remains
   if (f.docs) {
-    const docRows = Math.min(7, Math.floor((spaceRows - y) / CH))
-    if (docRows >= 4) {
-      docsCard(img, left, y, wCard, docRows * CH, view)
-      y += docRows * CH
+    // as tall as what is left, up to seven rows; shown as long as the title and one entry fit with the inset
+    const docH = Math.min(7 * CH, Math.floor(spaceRows - y))
+    if (docH >= DOCS_MIN) {
+      docsCard(img, left, y, wCard, docH, view)
+      y += docH
     }
   }
   return Math.ceil((y + 8) / CH)

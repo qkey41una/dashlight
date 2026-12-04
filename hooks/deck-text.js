@@ -30,7 +30,7 @@ export function textRows(els, v, now) {
     Box({
       key: 'r' + k++,
       flexDirection: 'row',
-      children: pieces.map(([t, color, bold], i) => Text({ key: 'p' + i, color: color === undefined ? undefined : hex(color), bold: bold === true, dimColor: color === C.dim, wrap: 'truncate-end', children: [t] })),
+      children: pieces.map(([t, color, bold], i) => Text({ key: 'p' + i, color: color === undefined ? undefined : hex(color), bold: bold === true, wrap: 'truncate-end', children: [t] })),
     })
 
   if (f.session && v.sessionName) out.push(row([['\u25cf ', C.orange], [v.sessionName, C.text, true]]))
@@ -89,7 +89,8 @@ export function textRows(els, v, now) {
   }
   if (f.gate && v.gate) {
     const g = v.gate
-    const mark = { allowed: ['\u25aa', C.green], approved: ['\u25aa', C.blue], pending: ['\u25aa', C.amber], denied: ['\u25aa', C.red] }
+    // a different glyph for each kind as well as a different colour: colour alone is not enough
+    const mark = { allowed: ['\u25aa', C.green], approved: ['\u25c6', C.blue], pending: ['\u25ab', C.amber], denied: ['\u2717', C.red] }
     const pieces3 = []
     pieces3.push(['gate ', C.dim], ...g.cells.slice(-30).map((c) => mark[c.status] || mark.allowed))
     for (const k of ['allowed', 'approved', 'pending', 'denied']) if (g.counts[k] > 0) pieces3.push([' ' + k + ' ' + g.counts[k], mark[k][1]])

@@ -38,7 +38,8 @@ export const PALETTES = {
 }
 
 // Presets: whole palettes from well-known editor themes, picked by name in the `theme` option. The
-// colour values are those themes' own published palettes.
+// colour values are those themes' own published palettes; the text colours among them are then lightened or
+// darkened as far as the contrast rule below needs, and no further.
 const mk = (bg, panel, track, line, dim, soft, text, orange, purple, blue, green, red, amber) => ({ bg, panel, track, line, dim, soft, text, orange, purple, blue, green, red, amber })
 PALETTES['tokyo-night'] = mk(0x16161e, 0x1f2335, 0x2f334d, 0x414868, 0x6b739c, 0xa9b1d6, 0xc0caf5, 0xff9e64, 0xbb9af7, 0x7aa2f7, 0x9ece6a, 0xf7768e, 0xe0af68)
 PALETTES['catppuccin-mocha'] = mk(0x11111b, 0x1e1e2e, 0x313244, 0x45475a, 0x7f849c, 0xa6adc8, 0xcdd6f4, 0xfab387, 0xcba6f7, 0x89b4fa, 0xa6e3a1, 0xf38ba8, 0xf9e2af)
@@ -47,6 +48,42 @@ PALETTES.nord = mk(0x242933, 0x2e3440, 0x3b4252, 0x4c566a, 0x7b88a1, 0xd8dee9, 0
 PALETTES.dracula = mk(0x191a21, 0x282a36, 0x44475a, 0x5a5f7a, 0x7d8bbd, 0xc0c4dc, 0xf8f8f2, 0xffb86c, 0xbd93f9, 0x8be9fd, 0x50fa7b, 0xff5555, 0xf1fa8c)
 PALETTES['catppuccin-latte'] = mk(0xdce0e8, 0xeff1f5, 0xccd0da, 0xacb0be, 0x6c6f85, 0x5c5f77, 0x4c4f69, 0xc2410c, 0x8839ef, 0x1e66f5, 0x2f7f1f, 0xd20f39, 0x9a5b00)
 PALETTES['solarized-light'] = mk(0xeee8d5, 0xfdf6e3, 0xe3dcc3, 0xa7b1b1, 0x657b83, 0x586e75, 0x073642, 0xcb4b16, 0x6c71c4, 0x268bd2, 0x5f6e00, 0xdc322f, 0x946800)
+
+// HIG's contrast table (accessibility page): text up to 17 pt needs 4.5:1, whatever its weight. Every
+// colour that is drawn as text must reach it against what is actually behind it: the card, which is the
+// palette's panel at 55% over the terminal's background (or the opaque panel, with a solid background). A
+// colour that falls short is lightened (on a dark palette) or darkened (on a light one) just far enough, so
+// the presets keep the look of the theme they come from and no more than needed is changed. Colours the user
+// sets by hand are theirs and are not touched.
+const lum = (c) => {
+  const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+  return 0.2126 * f((c >> 16) & 255) + 0.7152 * f((c >> 8) & 255) + 0.0722 * f(c & 255)
+}
+export const contrastRatio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+const mixHex = (a, b, t) => {
+  const ch = (s) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t)
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+export const TEXT_COLOURS = ['text', 'soft', 'dim', 'orange', 'purple', 'blue', 'green', 'red', 'amber']
+export const MIN_TEXT_CONTRAST = 4.5
+export function behindCard(p) {
+  return mixHex(p.bg, p.panel, 0.55)
+}
+function fitContrast(p) {
+  const toward = lum(p.bg) < 0.4 ? 0xffffff : 0x000000
+  const behind = behindCard(p)
+  for (const role of TEXT_COLOURS) {
+    const base = p[role]
+    for (let t = 0; t <= 0.8; t += 0.02) {
+      const c = mixHex(base, toward, t)
+      if (contrastRatio(c, behind) >= MIN_TEXT_CONTRAST && contrastRatio(c, p.panel) >= MIN_TEXT_CONTRAST) {
+        p[role] = c
+        break
+      }
+    }
+  }
+}
+for (const p of Object.values(PALETTES)) fitContrast(p)
 
 // The colours every drawing module reads. Changed in place by applyOptions.
 export const COLORS = { ...PALETTES.dark }

@@ -1246,7 +1246,7 @@ function logLines(Box, Text, lines) {
       columnGap: 1,
       children: [
         Text({ color: hex(whoColor(l.who)), children: [('● ' + l.who).padEnd(10).slice(0, 10)] }),
-        Text({ wrap: 'truncate-end', color: l.kind === 'error' ? hex(COLORS.red) : l.kind === 'done' ? hex(COLORS.green) : l.kind === 'edit' ? hex(COLORS.amber) : undefined, dimColor: l.kind === 'info', children: [l.text] }),
+        Text({ wrap: 'truncate-end', color: l.kind === 'error' ? hex(COLORS.red) : l.kind === 'done' ? hex(COLORS.green) : l.kind === 'edit' ? hex(COLORS.amber) : l.kind === 'info' ? hex(COLORS.dim) : undefined, children: [l.text] }),
       ],
     }),
   )
@@ -1260,7 +1260,7 @@ function titleRow(Box, Text, v) {
 
 function promptLine(Box, Text, v) {
   if (v.prompt === '') return []
-  return [Box({ key: 'prompt', flexDirection: 'row', children: [Text({ dimColor: true, children: ['> '] }), Text({ wrap: 'truncate-end', children: [v.prompt] })] })]
+  return [Box({ key: 'prompt', flexDirection: 'row', children: [Text({ color: hex(COLORS.dim), children: ['> '] }), Text({ wrap: 'truncate-end', children: [v.prompt] })] })]
 }
 
 // The shell lines: one pressable line each (a press opens or folds its output), and under an opened one
@@ -1288,16 +1288,16 @@ export function shellsTree(Box, Text, Button, v) {
           Text({ color: hex(C.dim), children: [it.open ? '\u25be ' : '\u25b8 '] }),
           Text({ color: hex(color), children: [mark + ' '] }),
           Text({ wrap: 'truncate-end', children: [it.command] }),
-          Text({ color: hex(color), dimColor: it.status !== 'running', children: ['  ' + shellStatusText(it)] }),
+          Text({ color: hex(color), children: ['  ' + shellStatusText(it)] }),
         ],
       }),
     )
     if (it.open) {
       const lines = it.tail.length > 0 ? it.tail : [it.tailNote || '']
-      for (let i = 0; i < TAIL_LINES; i++) out.push(Text({ key: 'sh-' + it.id + '-' + i, wrap: 'truncate-end', dimColor: true, children: ['    ' + (lines[i - (TAIL_LINES - lines.length)] ?? '')] }))
+      for (let i = 0; i < TAIL_LINES; i++) out.push(Text({ key: 'sh-' + it.id + '-' + i, wrap: 'truncate-end', color: hex(COLORS.dim), children: ['    ' + (lines[i - (TAIL_LINES - lines.length)] ?? '')] }))
     }
   }
-  if (v.shells.more > 0) out.push(Text({ key: 'sh-more', dimColor: true, children: ['  +' + v.shells.more + ' more'] }))
+  if (v.shells.more > 0) out.push(Text({ key: 'sh-more', color: hex(COLORS.dim), children: ['  +' + v.shells.more + ' more'] }))
   return out
 }
 
