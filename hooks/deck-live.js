@@ -8,7 +8,7 @@ import { demoState, DEMO_SECONDS } from './deck-demo.js'
 import { encodePng } from './png.js'
 import { CW } from './px.js'
 import { toBase64 } from './b64.js'
-import { parseTranscript, tailLines } from './shells.js'
+import { parseTranscript, tailLines, stripAnsi } from './shells.js'
 
 export const DECK_PANE = 'deck'
 const MAX_LOG = 40
@@ -102,6 +102,10 @@ export function redact(text) {
     text
       .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, (m) => m.split(/\s+/)[0] + ' ***')
       .replace(/\b(sk|pk|rk|ghp|gho|ghs|xox[abp])[-_][A-Za-z0-9_-]{12,}/g, '$1-***')
+      // other well-known shapes: GitHub fine-grained tokens, AWS access key ids, JSON web tokens
+      .replace(/\bgithub_pat_[A-Za-z0-9_]{20,}/g, 'github_pat_***')
+      .replace(/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***')
+      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, 'eyJ***')
       // NAME=value, NAME: value, including quoted values and a Bearer/Basic prefix already masked. A
       // count such as max_tokens=4096 is not a secret; a number after any other name still is.
       .replace(new RegExp('(' + NAME + ')(["\']?)\\s*[=:]\\s*(?:"[^"]*"|\'[^\']*\'|(?:(?:Bearer|Basic)\\s+)?[^\\s"\']+)', 'gi'), (m, name, q) => (/tokens$/i.test(name) && /[=:]\s*["']?\d+["']?$/.test(m) ? m : q ? name + q + ': ***' : name + '=***'))
@@ -401,7 +405,8 @@ export async function refreshShellFiles($, now) {
         const len = Math.min(st.size, TAIL_BYTES)
         const raw = len > 0 ? await $.fs.read(sh.path, { offset: st.size - len, length: len }) : ''
         // a build log carries tokens and keys: the same masking as everywhere else, and no colour codes
-        sh.tail = tailLines(raw, TAIL_LINES, 60).map((l) => redact(l))
+        // masked on the whole line and cut afterwards: a key cut in two would no longer look like one
+        sh.tail = tailLines(stripAnsi(raw).split('\n').map((l) => redact(l)).join('\n'), TAIL_LINES, 60)
         sh.tailNote = sh.tail.length === 0 ? 'no output yet' : ''
       }
     } catch (err) {
@@ -725,7 +730,8 @@ export async function onTurnComplete($, e) {
     // An ask the person turned down, or one cut off by an interrupt, never reaches tool.call to be
     // settled there: the turn is over, so it is settled here as refused
     for (const cell of state.gate) {
-      if (cell.status === 'pending') {
+      // a background agent's ask is still its own to settle: it may yet be approved
+      if (cell.status === 'pending' && !cell.sub) {
         cell.status = 'refused'
         state.turn.denied += 1
       }
@@ -1163,6 +1169,10 @@ function startTimer($) {
         // The pane is gone: nothing to paint, and a demo has nobody to play to
         demoStart = null
         stopTimer()
+        if (slowTimer !== null) {
+          slowTimer.cancel()
+          slowTimer = null
+        }
         return
       }
       if (!needsAnimation(v, now)) stopTimer()
@@ -1222,6 +1232,10 @@ export function resetDeck() {
   demoStart = null
   // The last session's repaint timer has nothing to paint any more; a new event starts it again
   stopTimer()
+  if (slowTimer !== null) {
+    slowTimer.cancel()
+    slowTimer = null
+  }
   if (shellTimer !== null) {
     shellTimer.cancel()
     shellTimer = null
@@ -1379,13 +1393,13 @@ export function bandPieces(v) {
   if (mode) pieces.push([' ' + mode, modeColor(v.mode)])
   sep()
   const ctxColor = v.ctx.pct > 80 ? C.red : v.ctx.pct > 60 ? C.amber : C.green
-  pieces.push(['ctx ', C.dim], [v.ctx.pct + '%', ctxColor, true])
+  pieces.push(['ctx ', C.dim, false, true], [v.ctx.pct + '%', ctxColor, true])
   if (f.limits) {
     for (const l of v.limits || []) {
       sep()
       const out = f.forecast && l.outInMs ? shortSpan(l.outInMs) : ''
       const reset = shortSpan(l.resetsInMs)
-      pieces.push([l.label + ' ', C.dim], [l.pct + '%', l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue, true])
+      pieces.push([l.label + ' ', C.dim, false, true], [l.pct + '%', l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue, true])
       if (out) pieces.push([' out ' + out, C.amber, true])
       else if (reset) pieces.push([' ' + reset, C.dim])
     }
@@ -1400,7 +1414,7 @@ export function bandPieces(v) {
   const cache = f.cache ? cachePill(v.cache) : null
   if (cache) {
     sep()
-    pieces.push(['cache ', C.dim], [cache.n, cache.tone === 'ok' ? C.green : cache.tone === 'warn' ? C.amber : C.dim, true])
+    pieces.push(['cache ', C.dim, false, true], [cache.n, cache.tone === 'ok' ? C.green : cache.tone === 'warn' ? C.amber : C.dim, true])
   }
   if (f.changes && v.changes) {
     sep()
@@ -1419,8 +1433,8 @@ export function fitPieces(pieces, cols) {
   let used = 0
   for (let i = 0; i < pieces.length; i++) {
     const p = pieces[i]
-    // a label ("ctx ", "5h ") ends in a space and goes with the piece after it: both or neither
-    const need = p[0].endsWith(' ') && p[0] !== ' ' && i + 1 < pieces.length ? p[0].length + pieces[i + 1][0].length : p[0].length
+    // a label ("ctx ", "5h ") is marked as one, and goes with the piece after it: both or neither
+    const need = p[3] === true && i + 1 < pieces.length ? p[0].length + pieces[i + 1][0].length : p[0].length
     if (used + need > cols) break
     out.push(p)
     used += p[0].length

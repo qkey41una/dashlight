@@ -1813,7 +1813,7 @@ test('review fixes: the mode keeps what it knew, limits survive a measure withou
 })
 
 test('review fixes: a label is never left without its value, and a password with @ is masked to the end', async () => {
-  const pieces: any[] = [['model', 0], [' \u2502 ', 0], ['ctx ', 0], ['42%', 0], [' \u2502 ', 0], ['5h ', 0], ['23%', 0]]
+  const pieces: any[] = [['model', 0], [' \u2502 ', 0], ['ctx ', 0, false, true], ['42%', 0], [' \u2502 ', 0], ['5h ', 0, false, true], ['23%', 0]]
   for (let cols = 5; cols <= 30; cols++) {
     const out = fitPieces(pieces, cols).map((p: any) => p[0])
     expect(out.length === 0 || !out[out.length - 1].endsWith(' ') || out[out.length - 1] === ' \u2502 ', 'cols ' + cols).toBe(true)
@@ -1906,4 +1906,53 @@ test('a narrow pane keeps its docs card: a title and one entry are enough, so a 
   applyOptions({})
   expect(withDocs.rows).toBe(26) // the card fills what is left
   expect(without.rows).toBeLessThan(26) // and without it that space is unused
+})
+
+test('review fixes: the strip draws its dot by the name, a subagent\'s ask outlives the main turn, shell output is masked before it is cut', async () => {
+  // the strip: the dot's pixels sit left of the name (which starts at x=22), not on it
+  applyOptions({ theme: 'dark' })
+  const strip = drawDeckImage(demoState(14), 14000, 90, 12, {}).img
+  const green = PALETTES.dark.orange
+  let dotOnName = 0
+  let dotAtLeft = 0
+  // only the agent rows: the bar and the limits above them run the whole width
+  for (let y = 3 * CH; y < strip.h; y++) {
+    for (let x = 0; x < 14; x++) {
+      const i = (y * strip.w + x) * 4
+      if (strip.data[i + 3] > 240 && Math.abs(strip.data[i] - ((green >> 16) & 255)) < 6 && Math.abs(strip.data[i + 1] - ((green >> 8) & 255)) < 6) dotAtLeft++
+    }
+    for (let x = 24; x < 34; x++) {
+      const i = (y * strip.w + x) * 4
+      // a solid disc of the main card's orange: far more pixels than any glyph stroke puts there
+      if (strip.data[i + 3] > 240 && Math.abs(strip.data[i] - ((green >> 16) & 255)) < 6 && Math.abs(strip.data[i + 1] - ((green >> 8) & 255)) < 6) dotOnName++
+    }
+  }
+  expect(dotAtLeft).toBeGreaterThan(15) // the dot is there, in the left margin
+  expect(dotOnName).toBeLessThan(12) // and not on the name
+  applyOptions({})
+  // a pending ask of a background agent is not settled by the main turn ending
+  resetDeck()
+  const $ = fake$()
+  await onTurnStart($, {})
+  await onToolCheck($, { tool: 'Bash', tool_use_id: 'm1' }, { decision: 'ask' }, { plugin: 'engine', tier: 'core' })
+  await onToolCheck($, { tool: 'Bash', tool_use_id: 's1', agentId: 'sub1' }, { decision: 'ask' }, { plugin: 'engine', tier: 'core' })
+  await onTurnComplete($, { reason: 'answer', durationMs: 1000 })
+  const g = snapshot(3000).gate
+  expect(g.counts.pending).toBe(1) // the subagent's
+  expect(g.counts.denied).toBe(1) // the main loop's own
+  // more token shapes are masked whole
+  expect(redact('x'.repeat(50) + ' ghp_abcdefghijklmnopqrstuvwxyz0123')).not.toContain('ghp_abcdefgh')
+  expect(redact('AKIAIOSFODNN7EXAMPLE')).toBe('AKIA***')
+  expect(redact('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc')).not.toContain('eyJhbGci')
+  expect(redact('github_pat_11ABCDEFG0abcdefghijklmnopqrstu')).toBe('github_pat_***')
+})
+
+test('review fixes: a quoted destination with spaces is the saved file, and the last tally in the band is not lost to its separator', async () => {
+  // a quoted path comes first in the list; what matters is which is the save
+  expect(bashNotes('cp notes.md "my backup.md"').sort()).toEqual([['my backup.md', 'write'], ['notes.md', 'read']])
+  expect(bashNotes('mv a.md "new name.md"')).toEqual([['new name.md', 'write']])
+  // pieces that end in a space but are not labels (a tool tally) are not glued to what follows
+  const pieces: any[] = [['model', 0], [' \u2502 ', 0], ['ctx ', 0, false, true], ['42%', 0], [' \u2502 ', 0], ['\u2713Read\u00d72 ', 0], [' \u2502 ', 0], ['12m', 0]]
+  const out = fitPieces(pieces, 26).map((p: any) => p[0]).join('')
+  expect(out).toContain('Read')
 })

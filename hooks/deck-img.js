@@ -165,8 +165,11 @@ export function gateShape(img, kind, x, y, w, h, alpha) {
 }
 
 function statusDot(img, x, row, color, active, now) {
-  const cx = x + INSET_X + DOT_R
-  const cy = row + CH / 2
+  dotAt(img, x + INSET_X + DOT_R, row + CH / 2, color, active, now)
+}
+
+// The dot itself, at a centre: a card hangs it in its gutter (above), the short strip puts it by the name
+function dotAt(img, cx, cy, color, active, now) {
   if (active) {
     const pulse = 0.5 + 0.5 * Math.sin(now / 260)
     disc(img, cx, cy, DOT_R, color, 1, 6 + 3 * pulse, 0.35)
@@ -1055,7 +1058,7 @@ function stripLines(img, view, now, cols, rows, y0) {
   const max = Math.max(1, Math.min(lines.length, room))
   lines.slice(0, max).forEach((l, i) => {
     const yy = (y + i) * CH
-    statusDot(img, 8, yy + CH / 2, l.color, l.active, now)
+    dotAt(img, 8, yy + CH / 2, l.color, l.active, now)
     text(img, fit(l.name, 12 * CW), 22, yy, l.active ? C.text : C.soft)
     text(img, fit(l.role, 9 * CW), 22 + 13 * CW, yy, C.dim)
     text(img, fit((l.active ? SPIN[Math.floor(now / 140) % 4] + ' ' : '. ') + l.status, 12 * CW), 22 + 23 * CW, yy, l.active ? l.color : C.dim)

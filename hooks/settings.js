@@ -50,8 +50,10 @@ PALETTES['catppuccin-latte'] = mk(0xdce0e8, 0xeff1f5, 0xccd0da, 0xacb0be, 0x6c6f
 PALETTES['solarized-light'] = mk(0xeee8d5, 0xfdf6e3, 0xe3dcc3, 0xa7b1b1, 0x657b83, 0x586e75, 0x073642, 0xcb4b16, 0x6c71c4, 0x268bd2, 0x5f6e00, 0xdc322f, 0x946800)
 
 // HIG's contrast table (accessibility page): text up to 17 pt needs 4.5:1, whatever its weight. Every
-// colour that is drawn as text must reach it against what is actually behind it: the card, which is the
-// palette's panel at 55% over the terminal's background (or the opaque panel, with a solid background). A
+// colour that is drawn as text must reach it against the card: the palette's panel at 55% over the palette's
+// own background, or the opaque panel with a solid background. With a transparent background the real backdrop
+// is the user's terminal colour, which a mod cannot read: the figure holds for a terminal that matches the
+// palette (what a theme preset is for), and for `background: solid` in any terminal. A
 // colour that falls short is lightened (on a dark palette) or darkened (on a light one) just far enough, so
 // the presets keep the look of the theme they come from and no more than needed is changed. Colours the user
 // sets by hand are theirs and are not touched.

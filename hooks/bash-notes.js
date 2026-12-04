@@ -195,7 +195,13 @@ export function bashNotes(commandText) {
     const plain = withoutRedirects(args).filter((t) => !t.startsWith('-')).map((t) => t.replace(/^['"]|['"]$/g, ''))
     // curl -o FILE, curl --output FILE and wget -O FILE save what they fetch
     const fetched = cmd === 'curl' ? flagValue(args, '-o') || flagValue(args, '--output') : cmd === 'wget' ? flagValue(args, '-O') || flagValue(args, '--output-document') : null
-    const target = (cmd === 'cp' || cmd === 'install' || cmd === 'mv') && plain.length >= 2 ? plain[plain.length - 1] : fetched
+    let target = (cmd === 'cp' || cmd === 'install' || cmd === 'mv') && plain.length >= 2 ? plain[plain.length - 1] : fetched
+    // A quoted destination with spaces ("my backup.md") is one word in `words` but several in `plain`: the
+    // word the segment ends with is the destination
+    if ((cmd === 'cp' || cmd === 'install' || cmd === 'mv') && plain.length >= 2) {
+      const last = words.find((w) => new RegExp(escapeRe(w) + '[\'"]?\\s*(?:\\d*>&\\d+)?\\s*$').test(seg))
+      if (last) target = last
+    }
     for (const w of words) {
       // `> a.md` writes a.md, but not `> a.md.bak`; `< in.md` only reads it
       const redirected = new RegExp('>>?\\s*[\'"]?' + escapeRe(w) + '(?![A-Za-z0-9_.-])').test(seg)
