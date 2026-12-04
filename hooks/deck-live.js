@@ -45,6 +45,7 @@ function freshState() {
     cacheStats: { read: 0, creation: 0, input: 0 },
     forecast: new Map(),
     alertArmed: new Map(),
+    trends: { ctx: [], limit5: [] },
     tools: { counts: new Map(), running: new Map() },
     todos: null,
     docs: [],
@@ -520,6 +521,35 @@ function noteSamples(now, limit) {
   if (entry.samples.length > 60) entry.samples.shift()
 }
 
+// Keep a figure's history for the trend lines: a point every 20 seconds, or at once when it jumps by
+// five points (a compaction drops the context in one step, and that is worth seeing). The last hour,
+// at most 180 points.
+const TREND_KEEP_MS = 60 * 60000
+function noteTrend(list, now, value) {
+  const last = list[list.length - 1]
+  if (!last || now - last.t >= 20000 || Math.abs(value - last.v) >= 5) list.push({ t: now, v: value })
+  while (list.length > 0 && now - list[0].t > TREND_KEEP_MS) list.shift()
+  if (list.length > 180) list.splice(0, list.length - 180)
+}
+
+// A history as at most 24 evenly spaced values, 0 to 100, for a small line. Nothing until it has been
+// watched for two minutes and holds three points, so a new session does not show a flat stub.
+export function resampleTrend(list, now) {
+  if (list.length < 3 || list[list.length - 1].t - list[0].t < 2 * 60000) return null
+  const from = list[0].t
+  const span = Math.max(1, now - from)
+  const N = 24
+  const out = []
+  let i = 0
+  let held = list[0].v
+  for (let b = 0; b < N; b++) {
+    const until = from + (span * (b + 1)) / N
+    while (i < list.length && list[i].t <= until) held = list[i++].v
+    out.push(Math.max(0, Math.min(100, held)))
+  }
+  return out
+}
+
 // A message on the notification bar, one line per figure so a new one replaces the old
 function alertToast($, text, key) {
   try {
@@ -569,6 +599,9 @@ export async function onMeasure($, e) {
     resetsAt: typeof l.resetsAt === 'string' ? l.resetsAt : null,
   }))
   for (const l of state.limits) noteSamples(now, l)
+  noteTrend(state.trends.ctx, now, state.ctx.pct)
+  const five = state.limits.find((x) => x.label === '5h')
+  if (five) noteTrend(state.trends.limit5, now, five.raw)
   checkAlerts($)
   await touch($)
 }
@@ -606,6 +639,16 @@ export async function onAppend($, e) {
 }
 
 // ---------------------------------------------------------------- the view
+
+// The small lines: context and the 5 hour window over the last hour
+function trendsView(st, now) {
+  const out = []
+  const ctx = resampleTrend(st.trends.ctx, now)
+  if (ctx) out.push({ label: 'ctx', values: ctx, kind: 'ctx' })
+  const five = resampleTrend(st.trends.limit5, now)
+  if (five) out.push({ label: '5h', values: five, kind: 'limit' })
+  return out
+}
 
 // The prompt cache: its hit rate over the main loop's responses, and how long it stays warm
 function cacheView(st, now) {
@@ -649,6 +692,7 @@ export function viewOf(st, now) {
       return { label: l.label, pct: l.pct, resetsInMs, outInMs }
     }),
     cache: cacheView(st, now),
+    trends: trendsView(st, now),
     env: st.env,
     tools: { counts, running: Array.from(st.tools.running.values()).sort((a, b) => a.at - b.at) },
     todos: st.todos,

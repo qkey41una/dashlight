@@ -32,6 +32,11 @@ export function demoState(t) {
       { label: '5h', pct: 23 + Math.round(t / 4), resetsInMs: (3 * 60 + 12) * 60000 - t * 1000, outInMs: t > 8 ? (58 - t) * 60000 : null },
       { label: '7d', pct: 41, resetsInMs: 3 * 24 * 3600000 },
     ],
+    // a climb with a compaction in the middle, so the line has something to show
+    trends: [
+      { label: 'ctx', kind: 'ctx', values: Array.from({ length: 24 }, (_, i) => Math.round(i < 14 ? 20 + i * 3.2 : 14 + (i - 14) * 2.6)) },
+      { label: '5h', kind: 'limit', values: Array.from({ length: 24 }, (_, i) => Math.round(10 + 14 * (i / 23) + Math.sin(i / 2) * 1.5)) },
+    ],
     cache: { ratio: 94, warm: true, leftMs: (4 * 60 - (t % 30) * 8) * 1000 },
     env: { claudeMd: 2, rules: 3, mcp: 4, hooks: 16, unreadable: false },
     tools: {

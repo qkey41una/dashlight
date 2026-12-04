@@ -5,7 +5,7 @@
 //
 // The picture is a stack of blocks. Optional blocks drop out, lowest priority first, when the
 // pane is short, so the essentials (model, context, limits, main card) always stay.
-import { CW, CH, createImage, mixColor, blend, roundRect, disc, pathInfo, dashed, bar, text, textWidth, fit, pill, spinner } from './px.js'
+import { CW, CH, createImage, mixColor, blend, roundRect, disc, pathInfo, dashed, bar, text, textWidth, fit, pill, spinner, strokeLine } from './px.js'
 import { glyph } from './deck-font.js'
 import { COLORS, settings } from './settings.js'
 
@@ -286,7 +286,57 @@ function hudRows(view, now) {
       },
     })
   }
+  // Trends: context and the 5 hour window over the last hour, as small lines. The last row of the
+  // block, so it is the first to go when the pane is short.
+  const trends = settings.features.trends ? view.trends || [] : []
+  if (trends.length > 0) {
+    rows.push({
+      p: 2,
+      h: 1,
+      draw(img, x, y, w) {
+        const gap = 14
+        const each = Math.floor((w - gap * (trends.length - 1)) / trends.length)
+        trends.forEach((t, i) => sparkline(img, x + i * (each + gap), y, each, t))
+      },
+    })
+  }
   return rows
+}
+
+// Scale a history to 0..1 over its own range, so a trend is visible whatever level it sits at. The
+// range is never less than 10 points, so a figure that barely moves stays nearly flat.
+export function trendScale(values) {
+  const lo = Math.min(...values)
+  const hi = Math.max(...values)
+  const span = Math.max(hi - lo, 10)
+  const base = lo - (span - (hi - lo)) / 2
+  return values.map((v) => Math.max(0, Math.min(1, (v - base) / span)))
+}
+
+// A small line with a soft fill under it and a dot on the latest value
+function sparkline(img, x, y, w, t) {
+  const last = t.values[t.values.length - 1]
+  const color = t.kind === 'ctx' ? (last > 80 ? C.red : last > 60 ? C.amber : C.orange) : last > 80 ? C.red : last > 60 ? C.amber : C.blue
+  text(img, t.label, x, y, C.dim)
+  const x0 = x + (t.label.length + 1) * CW
+  const sw = Math.max(20, w - (t.label.length + 1) * CW)
+  const top = y + 3
+  const h = CH - 8
+  const scaled = trendScale(t.values)
+  const pts = scaled.map((v, i) => [x0 + (sw * i) / (scaled.length - 1), top + h - h * v])
+  // the fill: a faint column under each segment
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1]
+    const [bx, by] = pts[i]
+    for (let px = Math.floor(ax); px <= Math.floor(bx); px++) {
+      const k = bx === ax ? 0 : (px - ax) / (bx - ax)
+      const py = ay + (by - ay) * k
+      for (let yy = Math.floor(py); yy < top + h; yy++) blend(img, px, yy, color, 0.1)
+    }
+  }
+  for (let i = 1; i < pts.length; i++) strokeLine(img, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], color, 0.95, 1.4)
+  const [lx, ly] = pts[pts.length - 1]
+  disc(img, lx, ly, 2.4, color, 1, 4, 0.3)
 }
 
 // Draw the HUD block in a card. Returns the rows it took, trimming low-priority rows to `budget`.

@@ -18,6 +18,8 @@ A Claude Code mod that draws a live dashboard in a pane. It only watches: it nev
 
 - The session name above the picture, then model and version, effort, project, git branch (`*` when the tree has changes), how long the session has run, and cost. A model switch is shown for 40 seconds.
 - Context, and every plan limit the session reports (5 hour, 7 day) with the time until it resets. With no limits reported it says so.
+- A forecast for the 5 hour limit (`out 38m` in amber, only when it would run out before it resets), the prompt cache (hit rate and time until it goes cold), and trend lines for context and the 5 hour limit over the last hour.
+- A one-line band above the prompt, and a message when context or a limit passes a threshold.
 - Counts of CLAUDE.md files, rules, MCP servers and hooks, counted from the same files and by the same rules as claude-hud.
 - Tool tallies for the main loop (`Bash ×17`, failures apart), the tool running now, and todo progress.
 - The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
@@ -30,7 +32,8 @@ The session name is read from the transcript (a `/rename` or `--name` name, else
 Options are under the plugin's name in `/config`:
 
 - `theme` (auto, dark, light), `background` (transparent, solid), `renderer` (auto, image, text), `fps`, `pane_columns` (how wide the side pane asks to be, default 64; drag the pane edge to change it for one session).
-- One switch per part: banner, limits, config counts, tools, todos, git, advisor, agents, docs, log.
+- One switch per part: session name, band, banner, limits, forecast, config counts, cache, tools, todos, git, advisor, agents, docs, trends, log.
+- `alert_context` and `alert_limit`: percent at which a message shows once (0 = off).
 - Six colour overrides, each a six digit hex such as `#d97757`. A value that is not six hex digits is ignored.
 
 Change a setting only when the user asks. A change applies in a new session, or after `/reload-plugins`.

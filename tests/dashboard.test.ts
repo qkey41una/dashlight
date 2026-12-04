@@ -58,11 +58,11 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
-import { drawDeckImage, pickAgents, layoutPills, cachePill } from '../hooks/deck-img.js'
+import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale } from '../hooks/deck-img.js'
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
@@ -898,4 +898,90 @@ test('when the count pills no longer fit on one line the card makes room for the
   applyOptions({})
   // five pills do not fit in 50 columns: one more row than four do
   expect(withCache).toBeGreaterThan(without)
+})
+
+test('a trend needs two minutes and three points, and comes out as at most 24 values from 0 to 100', async () => {
+  const pt = (min: number, v: number) => ({ t: min * 60000, v })
+  expect(resampleTrend([], 0)).toBe(null)
+  expect(resampleTrend([pt(0, 10), pt(1, 20)], 2 * 60000)).toBe(null) // two points
+  expect(resampleTrend([pt(0, 10), pt(0.5, 20), pt(1, 30)], 60000)).toBe(null) // under two minutes
+  const list = Array.from({ length: 60 }, (_, i) => pt(i, i * 2))
+  const out: number[] = resampleTrend(list, 59 * 60000) as any
+  expect(out).toHaveLength(24)
+  expect(Math.min(...out)).toBeGreaterThanOrEqual(0)
+  expect(Math.max(...out)).toBeLessThanOrEqual(100)
+  // rising stays rising
+  for (let i = 1; i < out.length; i++) expect(out[i]).toBeGreaterThanOrEqual(out[i - 1])
+})
+
+test('a compaction shows as a drop in the context line', async () => {
+  const pt = (min: number, v: number) => ({ t: min * 60000, v })
+  const list = [...Array.from({ length: 30 }, (_, i) => pt(i, 40 + i)), ...Array.from({ length: 30 }, (_, i) => pt(30 + i, 20 + i))]
+  const out: number[] = resampleTrend(list, 59 * 60000) as any
+  expect(Math.max(...out.slice(0, 14))).toBeGreaterThan(Math.min(...out.slice(14, 18)))
+  const dropAt = out.findIndex((v, i) => i > 0 && v < out[i - 1] - 10)
+  expect(dropAt).toBeGreaterThan(0)
+})
+
+test('a trend is scaled to its own range, never exaggerating a figure that barely moves', async () => {
+  const flat = trendScale([50, 50, 50, 50])
+  expect(flat.every((v) => v > 0.3 && v < 0.7)).toBe(true) // centred, not pinned to an edge
+  const nudge = trendScale([50, 51, 50, 52])
+  expect(Math.max(...nudge) - Math.min(...nudge)).toBeLessThan(0.3) // a 2 point wobble stays small
+  const climb = trendScale([10, 30, 50, 70, 90])
+  expect(climb[0]).toBe(0)
+  expect(climb[4]).toBe(1)
+})
+
+test('readings come in every 20 seconds at most, a jump comes in at once, and the history is bounded', async () => {
+  resetDeck()
+  const $ = fake$()
+  // a reading every 5 seconds for 4 minutes: about one point per 20 seconds
+  for (let i = 0; i <= 48; i++) {
+    await onMeasure($, measure(30 + Math.floor(i / 12)))
+    $.tick(5000)
+  }
+  const v = snapshot(1000 + 49 * 5000)
+  expect(v.trends.map((x: any) => x.label)).toEqual(['ctx'])
+  expect(v.trends[0].values).toHaveLength(24)
+  // a jump of five points is recorded even right after another reading
+  resetDeck()
+  const $2 = fake$()
+  await onMeasure($2, measure(40))
+  $2.tick(2000)
+  await onMeasure($2, measure(20))
+  $2.tick(2000)
+  await onMeasure($2, measure(20))
+  $2.tick(3 * 60000)
+  await onMeasure($2, measure(21))
+  $2.tick(3 * 60000)
+  await onMeasure($2, measure(22))
+  const w = snapshot(1000 + 6 * 60000 + 4000)
+  // had the drop to 20 been held back by the 20 second spacing, the line would start at 40
+  // and stay there for the first minutes; recorded at once, it starts at 20
+  expect(w.trends[0].values[0]).toBe(20)
+})
+
+test('the trend row is switchable and is the first thing a short pane gives up', async () => {
+  applyOptions({})
+  const withTrends = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  applyOptions({ show_trends: false })
+  const without = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  applyOptions({})
+  expect(withTrends).toBeGreaterThan(without)
+  // squeezed, the picture keeps its essentials and drops the trend row before anything else
+  const tight = drawDeckImage(demoState(14), 14000, 50, 17, {}).rows
+  expect(tight).toBeLessThanOrEqual(17)
+})
+
+test('the text version draws the trend as block characters, and respects the switch', async () => {
+  applyOptions({})
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const els = { Box: el('Box'), Text: el('Text') }
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const text = textRows(els, demoState(14), 14000).map(flat).join('\n')
+  expect(/ctx [\u2581-\u2588]{6,}/.test(text)).toBe(true)
+  applyOptions({ show_trends: false })
+  expect(/ctx [\u2581-\u2588]{6,}/.test(textRows(els, demoState(14), 14000).map(flat).join('\n'))).toBe(false)
+  applyOptions({})
 })

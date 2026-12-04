@@ -2,9 +2,15 @@
 // asks for it). It draws the same view as the picture, with the same colours and switches, using
 // only Box and Text, so it works anywhere Claude Code does.
 import { COLORS, settings, hex } from './settings.js'
-import { shortSpan, cachePill } from './deck-img.js'
+import { shortSpan, cachePill, trendScale } from './deck-img.js'
 
 const C = COLORS
+
+// A history as one line of block characters, lowest to highest
+function sparkText(values) {
+  const blocks = '\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588'
+  return trendScale(values).map((v) => blocks[Math.min(7, Math.floor(v * 8))]).join('')
+}
 
 function barText(frac, width) {
   const n = Math.round(Math.max(0, Math.min(1, frac)) * width)
@@ -62,6 +68,11 @@ export function textRows(els, v, now) {
     const pieces = []
     for (const t of v.tools.running.slice(0, 2)) pieces.push(['◐ ' + t.name + (t.detail ? ' ' + t.detail : '') + '  ', C.orange])
     for (const t of v.tools.counts) pieces.push([(t.fail > 0 && t.ok === 0 ? '✗ ' : '✓ ') + t.name + ' ×' + (t.ok + t.fail) + '  ', t.fail > 0 && t.ok === 0 ? C.red : C.green])
+    out.push(row(pieces))
+  }
+  if (f.trends && v.trends && v.trends.length > 0) {
+    const pieces = []
+    for (const tr of v.trends) pieces.push([tr.label + ' ', C.dim], [sparkText(tr.values) + '  ', tr.kind === 'ctx' ? C.orange : C.blue])
     out.push(row(pieces))
   }
   if (f.todos && v.todos && v.todos.total > 0) out.push(row([['▸ ', C.orange], [v.todos.current || 'todo list', C.text], ['  (' + v.todos.done + '/' + v.todos.total + ')', C.dim]]))
