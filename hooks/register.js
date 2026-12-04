@@ -90,6 +90,14 @@ async function loadEnv($) {
   await refreshGit($, workDir)
 }
 
+// What a freshly opened dashboard re-reads, however it was opened: the config counts, the session name and
+// what the transcript holds (shells, the permission mode)
+function refreshOnOpen($) {
+  $.clock.after(20, () => loadEnv($).catch(() => {}))
+  $.clock.after(40, () => refreshTitle($).catch(() => {}))
+  $.clock.after(60, () => refreshTranscript($).catch(() => {}))
+}
+
 export function register(on, options) {
   // Colours, switches and the background. The theme is refined at session start, when Claude Code's
   // own theme can be read; until then "auto" is dark.
@@ -152,15 +160,14 @@ export function register(on, options) {
 
   on('command.run', { command: 'deck' }, async ($) => {
     stopDemo($)
-    $.clock.after(20, () => loadEnv($).catch(() => {}))
-    $.clock.after(40, () => refreshTitle($).catch(() => {}))
-    $.clock.after(60, () => refreshTranscript($).catch(() => {}))
+    refreshOnOpen($)
     await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: settings.paneColumns, ...paneOptions() })
     return {}
   })
 
   on('command.run', { command: 'deck-full' }, async ($) => {
     stopDemo($)
+    refreshOnOpen($)
     await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, placement: 'full', ...paneOptions() })
     return {}
   })
@@ -220,6 +227,7 @@ export function register(on, options) {
     try {
       if (e.element === 'dashlight-shells-band') {
         stopDemo($)
+        refreshOnOpen($)
         await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: settings.paneColumns, ...paneOptions() })
       } else {
         await onShellPress($, e.element)

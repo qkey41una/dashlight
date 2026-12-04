@@ -67,7 +67,7 @@ function gauge(img, x, y, w, frac, color) {
 }
 
 // "153k/1M": tokens in thousands, a million-token window as 1M
-const kilo = (n) => (n >= 1000000 ? Math.round(n / 100000) / 10 + 'M' : Math.round(n / 1000) + 'k')
+export const kilo = (n) => (n >= 1000000 ? Math.round(n / 100000) / 10 + 'M' : Math.round(n / 1000) + 'k')
 
 // The permission mode as the footer says it: nothing for the ordinary one, since that says nothing
 export const MODE_LABEL = { auto: 'auto', acceptEdits: 'accept edits', plan: 'plan', bypassPermissions: 'bypass', dontAsk: "don't ask" }
@@ -772,18 +772,20 @@ function header(img, view, w) {
 
   // From the right: demo tag, cost, duration, branch, project
   let rx = w - PAD - 2
-  if (view.demo) {
+  // each right-hand item is drawn only if it leaves a gap before the left group, so they never overlap it
+  const roomFor = (t, gap) => rx - textWidth(t) - gap > x + 2 * CW
+  if (view.demo && roomFor('DEMO', 10)) {
     rx -= textWidth('DEMO')
     text(img, 'DEMO', rx, y, C.amber, 1, true)
     rx -= 10
   }
-  if (settings.features.cost && view.cost !== null && view.cost !== undefined) {
+  if (settings.features.cost && view.cost !== null && view.cost !== undefined && roomFor(money(view.cost), 12)) {
     const t = money(view.cost)
     rx -= textWidth(t)
     text(img, t, rx, y, C.text)
     rx -= 12
   }
-  if (view.elapsedMs !== null && view.elapsedMs !== undefined) {
+  if (view.elapsedMs !== null && view.elapsedMs !== undefined && roomFor(shortSpan(view.elapsedMs), 12)) {
     const t = shortSpan(view.elapsedMs)
     rx -= textWidth(t)
     text(img, t, rx, y, C.soft)
@@ -975,7 +977,9 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   const W = cols * CW
   const img = createImage(W, rows * CH, C.bg, settings.background === 'solid' ? 1 : 0)
   // The two-column layout needs the advisor and the agents; with either off, use the single column
-  const wide = cols >= 78 && rows >= 28 && settings.features.advisor && settings.features.agents
+  // The two-column layout needs about 35 rows (four HUD cards beside the cast); a shorter pane uses the
+  // single column, which is made for short panes, instead of being cropped
+  const wide = cols >= 78 && rows >= 36 && settings.features.advisor && settings.features.agents
   const strip = rows < 14
 
   header(img, view, W)

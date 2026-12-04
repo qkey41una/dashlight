@@ -129,6 +129,20 @@ function stripHeredocs(command) {
   return command.replace(/(?<!<)<<(?!<)-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, (m) => m.slice(0, m.indexOf('\n')))
 }
 
+// git's own -C dir: only among the options before the subcommand (`git diff -C a.md` is copy detection)
+function gitDir(args) {
+  let i = 0
+  while (i < args.length && args[i].startsWith('-')) {
+    if (args[i] === '-C') return args[i + 1] ? args[i + 1].replace(/^['"]|['"]$/g, '') : null
+    i += args[i] === '-c' ? 2 : 1
+  }
+  return null
+}
+
+// Commands whose quoted argument may be a path with spaces; for any other a quoted phrase is just text
+// (grep "see notes.md" names no file)
+const FILE_CMDS = new Set(['cat', 'cp', 'mv', 'install', 'tee', 'touch', 'sed', 'less', 'more', 'head', 'tail', 'bat', 'open', 'code', 'vim', 'vi', 'nano', 'wc', 'diff', 'cmp', 'rm', 'ls', 'stat', 'file', 'git'])
+
 // The value of a flag such as `-C dir`
 function flagValue(args, flag) {
   const i = args.indexOf(flag)
@@ -161,7 +175,7 @@ export function bashNotes(commandText) {
       continue
     }
     // git -C dir is relative to where a cd left us, unless it is absolute
-    const dashC = cmd === 'git' ? flagValue(args, '-C') : args.gitOptions ? flagValue(args.gitOptions, '-C') : null
+    const dashC = cmd === 'git' ? gitDir(args) : args.gitOptions ? gitDir(args.gitOptions) : null
     const where = dashC ? (base && !/^[/~$]/.test(dashC) ? base + '/' + dashC : dashC) : base
     // Text that is only being printed or recorded is not a file: a commit message, an echo
     // (a message flag, alone as -m or combined as -am, or --message, --body, --title)
@@ -170,6 +184,7 @@ export function bashNotes(commandText) {
     // A quoted path may hold spaces: take it whole, then look for the plain words in what is left
     const quoted = []
     scan = scan.replace(/(["'])([^"']*?\.md)\1/gi, (m, q, path) => {
+      if (/\s/.test(path) && !FILE_CMDS.has(cmd)) return ' '
       quoted.push(path)
       return ' '
     })
@@ -180,7 +195,9 @@ export function bashNotes(commandText) {
     }
     // a URL is not a file on this machine
     const isUrl = (w) => /^[a-z][a-z0-9+.-]*:\/\//i.test(w)
-    const words = [...quoted, ...(scan.match(/[^\s'"`;|&()<>=]+\.md(?![A-Za-z0-9_.-])/gi) || [])].filter((w) => !isGlob(w) && !isUrl(w))
+    // `git show HEAD:README.md` names README.md, not a file called HEAD:README.md
+    const unrev = (w) => (cmd === 'git' ? w.replace(/^[\w.~^@{}-]+:(?!\/)/, '') : w)
+    const words = [...quoted, ...(scan.match(/[^\s'"`;|&()<>=]+\.md(?![A-Za-z0-9_.-])/gi) || [])].map(unrev).filter((w) => !isGlob(w) && !isUrl(w))
     if (words.length === 0) {
       restore()
       continue
@@ -199,7 +216,8 @@ export function bashNotes(commandText) {
     // A quoted destination with spaces ("my backup.md") is one word in `words` but several in `plain`: the
     // word the segment ends with is the destination
     if ((cmd === 'cp' || cmd === 'install' || cmd === 'mv') && plain.length >= 2) {
-      const last = words.find((w) => new RegExp(escapeRe(w) + '[\'"]?\\s*(?:\\d*>&\\d+)?\\s*$').test(seg))
+      // the word must start a token (not be the tail of another path: a.md is not backup/a.md)
+      const last = words.find((w) => new RegExp('(?:^|[\\s\'"])' + escapeRe(w) + '[\'"]?\\s*(?:\\d*>&\\d+)?\\s*$').test(seg))
       if (last) target = last
     }
     for (const w of words) {

@@ -940,9 +940,11 @@ export async function onMeasure($, e) {
       window: e.context.window ?? 0,
     }
   }
-  if (e.cost) state.cost = Number(e.cost.usd) || 0
+  // a cost with no usable figure is no ledger: it leaves the cost as it was, not at zero
+  const usd = e.cost && typeof e.cost.usd === 'number' ? e.cost.usd : NaN // Number(null) is 0, so the type is checked
+  if (Number.isFinite(usd)) state.cost = usd
   // A turn that began before any cost was known takes the first figure as its baseline
-  if (e.cost && state.turn.startedAt !== null && state.turn.costAtStart === null) state.turn.costAtStart = state.cost
+  if (Number.isFinite(usd) && state.turn.startedAt !== null && state.turn.costAtStart === null) state.turn.costAtStart = state.cost
   // The prompt cache: whether it is warm and when it goes cold
   if (e.promptCache) state.cache = { isWarm: e.promptCache.isWarm === true, expiresAt: e.promptCache.expiresAt, ttl: e.promptCache.ttl }
   // Every window the plan reports (5 hour, 7 day, spend), kept with its reset time

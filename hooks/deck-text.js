@@ -2,7 +2,7 @@
 // asks for it). It draws the same view as the picture, with the same colours and switches, using
 // only Box and Text, so it works anywhere Claude Code does.
 import { COLORS, settings, hex } from './settings.js'
-import { shortSpan, cachePill, trendScale, turnPieces, money, groupColor, MIX_LABEL, modeText, modeColor } from './deck-img.js'
+import { shortSpan, cachePill, trendScale, turnPieces, money, groupColor, MIX_LABEL, modeText, modeColor, kilo } from './deck-img.js'
 
 const C = COLORS
 
@@ -51,7 +51,7 @@ export function textRows(els, v, now) {
 
   // usage
   const ctx = v.ctx
-  out.push(row([['context  ', C.dim], [barText(ctx.pct / 100, 16), ctx.pct > 80 ? C.red : ctx.pct > 60 ? C.amber : C.orange], ['  ' + ctx.pct + '%  ' + Math.round(ctx.tokens / 1000) + 'k/' + Math.round(ctx.window / 1000) + 'k', C.text]]))
+  out.push(row([['context  ', C.dim], [barText(ctx.pct / 100, 16), ctx.pct > 80 ? C.red : ctx.pct > 60 ? C.amber : C.orange], ['  ' + ctx.pct + '%  ' + kilo(ctx.tokens) + '/' + kilo(ctx.window), C.text]]))
   if (f.limits) {
     if ((v.limits || []).length === 0) out.push(row([['limits   ', C.dim], ['- no plan limits reported yet', C.dim]]))
     for (const l of v.limits || []) {

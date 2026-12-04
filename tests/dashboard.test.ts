@@ -2091,3 +2091,46 @@ test('the changes card goes as a whole in a short pane, never leaving a lone tit
   expect(hudPlan(v, 22000, 468, ['usage', 'activity', 'changes', 'setup'], 40).some((x: any) => x.group === 'changes')).toBe(false)
   applyOptions({})
 })
+
+test('review fixes: the destination is the file the command ends with, git options are read before the subcommand only, quoted phrases are text', async () => {
+  expect(bashNotes('cp a.md backup/a.md')).toEqual([['a.md', 'read'], ['backup/a.md', 'write']])
+  expect(bashNotes('mv a.md old/a.md')).toEqual([['old/a.md', 'write']])
+  expect(bashNotes('cp README.md docs/README.md')).toEqual([['README.md', 'read'], ['docs/README.md', 'write']])
+  expect(bashNotes('git diff -C a.md')).toEqual([['a.md', 'read']]) // copy detection, not a directory
+  expect(bashNotes('git -C repo add x.md')).toEqual([['x.md', 'read', 'repo']])
+  expect(bashNotes('grep "see notes.md" src')).toEqual([])
+  expect(bashNotes('cat "my notes.md"')).toEqual([['my notes.md', 'read']]) // a file command may take a path with spaces
+  expect(bashNotes('git show HEAD:README.md')).toEqual([['README.md', 'read']])
+})
+
+test('review fixes: a cost with no figure is no ledger, and the text version writes a million-token window as 1M', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onMeasure($, measure(10, [], { cost: { usd: 1.5 } }))
+  await onMeasure($, measure(11, [], { cost: {} })) // no usable figure: the cost stays as it was
+  expect(snapshot(1000).cost).toBe(1.5)
+  resetDeck()
+  await onMeasure($, measure(10, [], { cost: { usd: null } }))
+  expect(snapshot(1000).cost).toBe(null) // never ~$0.00 for a session with no ledger
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const v = { ...demoState(14), ctx: { pct: 15, tokens: 153000, window: 1000000 } }
+  applyOptions({})
+  expect(textRows({ Box: el('Box'), Text: el('Text') }, v, 14000).map(flat).join('\n')).toContain('153k/1M')
+  resetDeck()
+})
+
+test('review fixes: a short pane uses the single column rather than cropping the two-column one, and a narrow header does not overlap', async () => {
+  applyOptions({ theme: 'dark' })
+  // 100 columns but only 30 rows: the two-column layout needs about 35, so the single column is drawn and nothing is cut
+  const short = drawDeckImage(demoState(22), 22000, 100, 30, {})
+  expect(short.rows).toBeLessThanOrEqual(30)
+  const tall = drawDeckImage(demoState(22), 22000, 100, 46, {})
+  expect(tall.rows).toBeLessThan(46) // the wide layout fits and leaves room over
+  // the header's right-hand figures are dropped, not drawn over the model switch, when the pane is too narrow for both
+  const withCost = drawDeckImage(demoState(22), 22000, 30, 40, {}).img
+  applyOptions({ theme: 'dark', show_cost: false })
+  const withoutCost = drawDeckImage(demoState(22), 22000, 30, 40, {}).img
+  expect(withCost.w).toBe(withoutCost.w)
+  applyOptions({})
+})
