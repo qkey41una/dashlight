@@ -197,10 +197,12 @@ export function bashNotes(commandText) {
     const fetched = cmd === 'curl' ? flagValue(args, '-o') || flagValue(args, '--output') : cmd === 'wget' ? flagValue(args, '-O') || flagValue(args, '--output-document') : null
     const target = (cmd === 'cp' || cmd === 'install' || cmd === 'mv') && plain.length >= 2 ? plain[plain.length - 1] : fetched
     for (const w of words) {
-      const redirected = new RegExp('>>?\\s*[\'"]?' + escapeRe(w)).test(seg)
+      // `> a.md` writes a.md, but not `> a.md.bak`; `< in.md` only reads it
+      const redirected = new RegExp('>>?\\s*[\'"]?' + escapeRe(w) + '(?![A-Za-z0-9_.-])').test(seg)
+      const fromInput = new RegExp('(?<![<])<(?![<(])\\s*[\'"]?' + escapeRe(w) + '(?![A-Za-z0-9_.-])').test(seg)
       // mv's sources are gone afterwards: only its destination is a save
       if (cmd === 'mv' && w !== target) continue
-      const kind = redirected || writesAll || (target !== null && w === target) ? 'write' : 'read'
+      const kind = !fromInput && (redirected || writesAll || (target !== null && w === target)) ? 'write' : 'read'
       out.push(where && !w.startsWith('/') ? [w, kind, where] : [w, kind])
     }
     restore()

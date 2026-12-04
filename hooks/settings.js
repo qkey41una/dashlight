@@ -120,10 +120,10 @@ export function applyOptions(options, claudeTheme) {
   settings.panelAlpha = settings.background === 'solid' ? 1 : 0.55
   settings.renderer = o.renderer === 'image' || o.renderer === 'text' ? o.renderer : 'auto'
   // Anything not given goes back to its default, so applying options twice gives the same result
-  settings.fps = typeof o.fps === 'number' ? Math.max(1, Math.min(30, o.fps)) : 10
-  settings.alerts.context = typeof o.alert_context === 'number' ? Math.max(0, Math.min(100, Math.round(o.alert_context))) : 85
-  settings.alerts.limit = typeof o.alert_limit === 'number' ? Math.max(0, Math.min(100, Math.round(o.alert_limit))) : 90
-  settings.paneColumns = typeof o.pane_columns === 'number' ? Math.max(40, Math.min(120, Math.round(o.pane_columns))) : 64
+  settings.fps = Number.isFinite(o.fps) ? Math.max(1, Math.min(30, o.fps)) : 10
+  settings.alerts.context = Number.isFinite(o.alert_context) ? Math.max(0, Math.min(100, Math.round(o.alert_context))) : 85
+  settings.alerts.limit = Number.isFinite(o.alert_limit) ? Math.max(0, Math.min(100, Math.round(o.alert_limit))) : 90
+  settings.paneColumns = Number.isFinite(o.pane_columns) ? Math.max(40, Math.min(120, Math.round(o.pane_columns))) : 64
 
   Object.assign(COLORS, PALETTES[settings.theme])
   for (const [option, slot] of Object.entries(COLOR_OPTIONS)) {

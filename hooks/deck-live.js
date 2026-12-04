@@ -104,7 +104,7 @@ export function redact(text) {
       .replace(/\b(sk|pk|rk|ghp|gho|ghs|xox[abp])[-_][A-Za-z0-9_-]{12,}/g, '$1-***')
       // NAME=value, NAME: value, including quoted values and a Bearer/Basic prefix already masked. A
       // count such as max_tokens=4096 is not a secret; a number after any other name still is.
-      .replace(new RegExp('(' + NAME + ')["\']?\\s*[=:]\\s*(?:"[^"]*"|\'[^\']*\'|(?:(?:Bearer|Basic)\\s+)?\\S+)', 'gi'), (m, name) => (/tokens$/i.test(name) && /[=:]\s*["']?\d+["']?$/.test(m) ? m : name + '=***'))
+      .replace(new RegExp('(' + NAME + ')(["\']?)\\s*[=:]\\s*(?:"[^"]*"|\'[^\']*\'|(?:(?:Bearer|Basic)\\s+)?[^\\s"\']+)', 'gi'), (m, name, q) => (/tokens$/i.test(name) && /[=:]\s*["']?\d+["']?$/.test(m) ? m : q ? name + q + ': ***' : name + '=***'))
       // mysql -pSECRET (and its kin): the password follows -p with no space
       .replace(/(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump|mycli)\b[^\n]*?\s)-p(\S+)/g, '$1-p***')
       // user:password@host in a URL, and curl -u user:password
@@ -582,7 +582,11 @@ export async function onToolEnd($, e, result) {
   // A Bash call that went to the background: its result names the task and where its output goes
   if (!denied && !failed && e.tool === 'Bash') {
     const r = result && result.result
-    if (r && typeof r.backgroundTaskId === 'string') addShell(r.backgroundTaskId, { command: e.command, path: r.backgroundOutputPath, at: now })
+    if (r && typeof r.backgroundTaskId === 'string') {
+      addShell(r.backgroundTaskId, { command: e.command, path: r.backgroundOutputPath, at: now })
+      // watch it from now on: a shell started mid-turn can end long before the turn does
+      ensureShellTimer($)
+    }
   }
   // TaskStop ends one by hand
   if (!denied && !failed && e.tool === 'TaskStop') {

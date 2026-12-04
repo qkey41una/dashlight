@@ -1845,3 +1845,33 @@ test('an agent appearing, or the advisor consulting, moves no box: only what is 
   }
   applyOptions({})
 })
+
+test('review fixes: a short pane reports the rows it drew, redirects are told apart, quotes survive masking, NaN options fall back', async () => {
+  applyOptions({ theme: 'dark' })
+  for (const rows of [6, 7, 8, 9]) {
+    const out = drawDeckImage(demoState(14), 14000, 60, rows, {})
+    expect(out.rows, 'rows ' + rows).toBeLessThanOrEqual(rows)
+    expect(out.img.h, 'rows ' + rows).toBe(out.rows * CH)
+  }
+  applyOptions({})
+  expect(bashNotes('cat a.md > a.md.bak')).toEqual([['a.md', 'read']])
+  expect(bashNotes('cat a.md > b.md')).toEqual([['a.md', 'read'], ['b.md', 'write']])
+  expect(bashNotes('tee -a x.md < in.md')).toEqual([['x.md', 'write'], ['in.md', 'read']])
+  expect(redact('curl -H "Authorization: Bearer abcdefghijklmnopqrstuvwx" https://x')).toBe('curl -H "Authorization=***" https://x')
+  expect(redact('{"password": "hunter2", "x": 1}')).toBe('{"password": ***, "x": 1}')
+  expect(redact('max_tokens=4096')).toBe('max_tokens=4096')
+  applyOptions({ fps: NaN, alert_context: NaN, alert_limit: NaN, pane_columns: NaN } as any)
+  expect([settings.fps, settings.alerts.context, settings.alerts.limit, settings.paneColumns]).toEqual([10, 85, 90, 64])
+  applyOptions({})
+})
+
+test('a background shell is watched from the moment it starts, not only when the turn ends', async () => {
+  resetDeck()
+  let timers = 0
+  const $ = fake$({ clock: { now: async () => 1000, every: () => (timers++, { cancel() {} }), after: () => ({ cancel() {} }) } })
+  await onToolEnd($, { tool: 'Bash', command: 'npm test', tool_use_id: 'u1' }, { result: { backgroundTaskId: 'w1', backgroundOutputPath: '/tmp/w1.output' } })
+  expect(timers).toBe(1)
+  await onToolEnd($, { tool: 'Bash', command: 'ls', tool_use_id: 'u2' }, { result: { stdout: 'x' } }) // not a background call
+  expect(timers).toBe(1)
+  resetDeck()
+})

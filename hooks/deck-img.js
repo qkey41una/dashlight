@@ -844,7 +844,8 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   let y = 1 // rows used so far
 
   if (strip) {
-    const used = stripLines(img, view, now, cols, rows, y)
+    // never more rows than the pane has: the picture is cropped to them, and the count must say so
+    const used = Math.min(rows, stripLines(img, view, now, cols, rows, y))
     return { img: crop(img, used), rows: used }
   }
 
