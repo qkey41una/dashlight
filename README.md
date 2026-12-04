@@ -45,3 +45,7 @@ A change applies in a new session, or after `/reload-plugins`.
 - `skills/dashboard-guide/` a skill that explains the dashboard to Claude.
 - `tools/gen-font.py` regenerates the bitmap font data from Maple Mono (SIL OFL).
 - `tests/` run with `claude plugin test`; `tools/smoke.sh` loads the plugin in a real Claude Code.
+
+## License
+
+The code is MIT (see `LICENSE`). The bitmap font data in `hooks/font-lg.js` and `hooks/font-lg-bold.js` is derived from [Maple Mono](https://github.com/subframe7536/maple-font) and stays under the SIL Open Font License 1.1 (see `OFL.txt`).
