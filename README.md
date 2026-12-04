@@ -5,7 +5,13 @@
 A live dashboard for Claude Code, in a side pane. It shows what claude-hud shows, plus the agents, tools and files behind the numbers, drawn as a real picture: soft cards, round dots that travel along dashed links, and a transparent background so your terminal shows through.
 
 <p align="center">
-  <img src="docs/demo.gif" alt="dashlight running the built-in demo: usage gauges, the turn, tools, permission checks, the advisor, subagents and the files read" width="460">
+  <img src="docs/hero.png" alt="dashlight docked beside a conversation in a Ghostty window: usage gauges, the turn, permission checks, the advisor, subagents and the files read" width="900">
+</p>
+
+<sub>An illustration: dashlight docked beside a conversation in a Ghostty window, composed from the built-in demo render (the DEMO tag is left on). The conversation is made up. It is not a screenshot of a real session.</sub>
+
+<p align="center">
+  <img src="docs/demo.gif" alt="the same pane running the built-in demo for 34 seconds" width="460">
 </p>
 
 <sub>The built-in `/deck-demo` run, 34 seconds, as it loops. Nothing moves except what is inside the boxes: that is deliberate (see "Good to know").</sub>

@@ -5,7 +5,13 @@
 Claude Code 的实时仪表盘，放在侧边面板里。它显示 claude-hud 有的那些数字，再加上数字背后的 agent、工具和文件，画成一张真正的图片：柔和的卡片、沿虚线移动的圆点、透明背景，终端本身的背景会透出来。
 
 <p align="center">
-  <img src="docs/demo.gif" alt="dashlight 运行内置演示：用量仪表、本轮、工具、权限检查、顾问、子 agent 和读取的文件" width="460">
+  <img src="docs/hero.png" alt="Ghostty 窗口里，dashlight 停靠在一段对话旁边：用量仪表、权限检查、顾问、子 agent 和读取的文件" width="900">
+</p>
+
+<sub>示意图：dashlight 停靠在 Ghostty 窗口里一段对话的旁边，由内置演示的渲染合成（保留了 DEMO 标记）。对话内容是编造的，这不是真实会话的截图。</sub>
+
+<p align="center">
+  <img src="docs/demo.gif" alt="同一个面板运行内置演示 34 秒" width="460">
 </p>
 
 <sub>内置 `/deck-demo` 的 34 秒演示，循环播放。除了框里的内容，什么都不会动：这是有意的（见"需要知道的"）。</sub>
