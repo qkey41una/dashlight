@@ -1,0 +1,639 @@
+// The agent dashboard as a real picture: thin rounded cards with a soft glow, round dots that
+// travel along dashed lines, round-ended bars. Pure: the same view and time give the same pixels,
+// so it can be previewed outside Claude Code. Text is ASCII from the bitmap font (plus a few drawn
+// symbols); the pane draws the non-ASCII event log underneath as ordinary text.
+//
+// The picture is a stack of blocks. Optional blocks drop out, lowest priority first, when the
+// pane is short, so the essentials (model, context, limits, main card) always stay.
+import { CW, CH, createImage, mixColor, blend, roundRect, disc, pathInfo, dashed, bar, text, textWidth, fit, pill, spinner } from './px.js'
+import { glyph } from './deck-font.js'
+import { COLORS, settings } from './settings.js'
+
+export { COLORS }
+const C = COLORS
+// Resolved at draw time, so a change of palette or colour option shows at once
+const accentOf = (kind) => ({ main: C.orange, advisor: C.purple, checker: C.blue, swarm: C.green }[kind] || C.amber)
+const docColor = (type) => ({ memory: C.purple, rule: C.amber, skill: C.blue, claude: C.orange }[type] || C.soft)
+const SPIN = ['|', '/', '-', '\\']
+const MAX_ROWS = 64
+const MAX_COLS = 120
+const PAD = 2
+
+// ------------------------------------------------------------------ small pieces
+
+function card(img, x, y, w, h, accent, active) {
+  roundRect(img, x, y, w, h, 10, {
+    fill: C.panel,
+    fillAlpha: settings.panelAlpha,
+    glow: active ? accent : undefined,
+    glowAlpha: 0.2,
+    glowR: 16,
+    stroke: active ? accent : C.line,
+    strokeAlpha: active ? 0.95 : 0.8,
+  })
+  if (active) roundRect(img, x + 1, y + 1, w - 2, h - 2, 9, { fill: accent, fillAlpha: 0.05 })
+}
+
+function statusDot(img, cx, cy, color, active, now) {
+  if (active) {
+    const pulse = 0.5 + 0.5 * Math.sin(now / 260)
+    disc(img, cx, cy, 4.5, color, 1, 6 + 3 * pulse, 0.35)
+  } else {
+    disc(img, cx, cy, 4.5, color, 0.55)
+  }
+}
+
+// A dashed line with round dots on it: they travel slowly when active, and rest dim otherwise
+function link(img, pts, color, active, now) {
+  const p = pathInfo(pts)
+  dashed(img, pts, color, active ? 0.6 : 0.3, 4, 4)
+  for (let k = 0; k < 2; k++) {
+    if (active) {
+      const d = (((now / 1000) * 26 + (k * p.total) / 2) % p.total + p.total) % p.total
+      const [x, y] = p.at(d)
+      disc(img, x, y, 3.4, color, 1, 7, 0.35)
+    } else {
+      const [x, y] = p.at(p.total * (0.35 + 0.3 * k))
+      disc(img, x, y, 3, color, 0.5)
+    }
+  }
+}
+
+// CLAUDE CODE in chunky pixel letters, with two offset outlines behind the face
+function banner(img, x, y, S) {
+  const words = ['CLAUDE', 'CODE']
+  let top = y
+  for (const word of words) {
+    const w = (word.length * 6 - 1) * S + 12
+    const h = 5 * S + 12
+    const mask = new Uint8Array(w * h)
+    let gx = 0
+    for (const ch of word) {
+      const g = glyph(ch)
+      for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) if (g[r][c] === '#') for (let yy = 0; yy < S; yy++) for (let xx = 0; xx < S; xx++) mask[(r * S + yy) * w + (gx + c) * S + xx] = 1
+      gx += 6
+    }
+    const inMask = (px, py) => px >= 0 && py >= 0 && px < w && py < h && mask[py * w + px] === 1
+    for (const [off, alpha] of [[8, 0.35], [4, 0.6]]) {
+      for (let py = 0; py < h; py++) {
+        for (let px = 0; px < w; px++) {
+          if (!inMask(px, py)) continue
+          if (inMask(px - 1, py) && inMask(px + 1, py) && inMask(px, py - 1) && inMask(px, py + 1)) continue
+          blend(img, x + px + off, top + py + off, C.orange, alpha)
+        }
+      }
+    }
+    for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) if (inMask(px, py)) blend(img, x + px, top + py, mixColor(C.orange, 0xffffff, py < S ? 0.16 : 0), 1)
+    top += 5 * S + 14
+  }
+  return top - y
+}
+
+// "1h05m", "23m", "4d"
+export function shortSpan(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return ''
+  const m = Math.floor(ms / 60000)
+  if (m < 60) return Math.max(1, m) + 'm'
+  const h = Math.floor(m / 60)
+  if (h < 48) return h + 'h' + String(m % 60).padStart(2, '0') + 'm'
+  return Math.floor(h / 24) + 'd'
+}
+
+// Place pills left to right, wrapping at the width, in at most `maxRows` rows. What does not fit
+// is replaced by a "+N" pill on the last row. Returns { placed: [{ item, x, row }], rows, hidden }.
+export function layoutPills(items, width, maxRows) {
+  const gap = 6
+  const wOf = (it) => textWidth(it.text) + 16
+  const placed = []
+  let x = 0
+  let row = 0
+  let i = 0
+  for (; i < items.length; i++) {
+    const w = wOf(items[i])
+    if (x + w > width && x > 0) {
+      if (row + 1 >= maxRows) break
+      row += 1
+      x = 0
+    }
+    placed.push({ item: items[i], x, row })
+    x += w + gap
+  }
+  let hidden = items.length - placed.length
+  if (hidden > 0) {
+    // Make room for "+N" on the last row by dropping pills from its end
+    const moreW = textWidth('+' + hidden) + 16
+    while (placed.length > 0 && placed[placed.length - 1].row === row && placed[placed.length - 1].x + wOf(placed[placed.length - 1].item) + gap + moreW > width) {
+      placed.pop()
+      hidden += 1
+    }
+    const lastX = placed.length > 0 && placed[placed.length - 1].row === row ? placed[placed.length - 1].x + wOf(placed[placed.length - 1].item) + gap : 0
+    placed.push({ item: { text: '+' + hidden, kind: 'more' }, x: lastX, row })
+  }
+  return { placed, rows: row + 1, hidden }
+}
+
+// Draw laid-out pills; `draw(img, x, y, item)` returns each pill's width
+function pillFlow(img, x, y, width, items, draw, maxRows) {
+  const lay = layoutPills(items, width, maxRows || 99)
+  for (const p of lay.placed) draw(img, x + p.x, y + p.row * CH, p.item)
+  return lay.rows
+}
+
+// ------------------------------------------------------------------ the HUD block
+
+// Each row is { p: priority (0 always kept), h: height in rows, draw(img, x, y, w) }
+function hudRows(view, now) {
+  const rows = []
+  const limits = view.limits || []
+
+  // Usage: context, then every rate-limit window
+  rows.push({
+    p: 0,
+    h: 1,
+    draw(img, x, y, w) {
+      const frac = view.ctx.pct / 100
+      const stat = view.ctx.pct + '%  ' + Math.round(view.ctx.tokens / 1000) + 'k/' + Math.round(view.ctx.window / 1000) + 'k'
+      text(img, 'context', x, y, C.dim)
+      const bx = x + 8 * CW
+      bar(img, bx, y + 7, Math.max(20, w - 8 * CW - textWidth(stat) - 10), 8, frac, frac > 0.8 ? C.red : frac > 0.6 ? C.amber : C.orange)
+      text(img, stat, x + w - textWidth(stat), y, C.text)
+    },
+  })
+  if (settings.features.limits && limits.length === 0) {
+    rows.push({
+      p: 0,
+      h: 1,
+      draw(img, x, y, w) {
+        text(img, 'limits', x, y, C.dim)
+        text(img, fit('- no plan limits reported yet', w - 8 * CW), x + 8 * CW, y, C.dim, 0.8)
+      },
+    })
+  }
+  for (const l of settings.features.limits ? limits : []) {
+    rows.push({
+      p: 0,
+      h: 1,
+      draw(img, x, y, w) {
+        const reset = shortSpan(l.resetsInMs)
+        const stat = l.pct + '%' + (reset ? '  ' + reset : '')
+        text(img, l.label, x, y, C.dim)
+        bar(img, x + 8 * CW, y + 7, Math.max(20, w - 8 * CW - textWidth(stat) - 10), 8, l.pct / 100, l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue)
+        text(img, stat, x + w - textWidth(stat), y, C.text)
+      },
+    })
+  }
+
+  // Configuration counts, counted the way claude-hud counts them
+  if (view.env && settings.features.env) {
+    const items = [
+      { label: 'CLAUDE.md', n: String(view.env.claudeMd) },
+      { label: 'rules', n: String(view.env.rules) },
+      { label: 'MCP', n: view.env.unreadable && view.env.mcp === 0 ? '?' : String(view.env.mcp) },
+      { label: 'hooks', n: String(view.env.hooks) },
+    ].map((it) => ({ ...it, text: it.label + ' ' + it.n }))
+    rows.push({
+      p: 1,
+      h: 1,
+      draw(img, x, y, w) {
+        pillFlow(img, x, y, w, items, (im, cx, cy, it) => {
+          const width = textWidth(it.text) + 16
+          roundRect(im, cx, cy, width, CH - 2, (CH - 2) / 2, { stroke: C.line, strokeAlpha: 0.9 })
+          text(im, it.label, cx + 8, cy - 1, C.dim)
+          text(im, ' ' + it.n, cx + 8 + it.label.length * CW, cy - 1, C.text, 1, true)
+          return width
+        })
+      },
+    })
+  }
+
+  // Tools: what is running now, then the finished tallies
+  const tools = view.tools || { counts: [], running: [] }
+  if (settings.features.tools && (tools.counts.length > 0 || tools.running.length > 0)) {
+    const maxPill = 24 * CW
+    const running = tools.running.slice(0, 2).map((t) => ({ text: '   ' + t.name + (t.detail ? ' ' + t.detail : ''), kind: 'run' }))
+    const done = tools.counts.map((t) => ({
+      text: (t.fail > 0 && t.ok === 0 ? '✗ ' : '✓ ') + t.name + ' ×' + (t.ok + t.fail),
+      kind: t.fail > 0 ? 'fail' : 'ok',
+    }))
+    const items = [...running, ...done].map((it) => ({ ...it, text: fit(it.text, maxPill) }))
+    rows.push({
+      p: 1,
+      h: 2,
+      draw(img, x, y, w) {
+        pillFlow(img, x, y, w, items, (im, cx, cy, it) => {
+          if (it.kind === 'more') return pill(im, cx, cy, it.text, { color: C.dim, strokeAlpha: 0.5 })
+          if (it.kind === 'run') {
+            const wd = pill(im, cx, cy, it.text, { color: C.orange, fill: C.orange, fillAlpha: 0.14, strokeAlpha: 0.85, textColor: C.text })
+            spinner(im, cx + 14, cy + CH / 2 - 1, 4.5, C.orange, now)
+            return wd
+          }
+          const color = it.kind === 'fail' ? C.red : C.green
+          return pill(im, cx, cy, it.text, { color, fill: color, fillAlpha: 0.08, strokeAlpha: 0.45, textColor: it.kind === 'fail' ? C.red : C.soft })
+        }, 2)
+      },
+      // one row, or two when the pills wrap; never more
+      measure(w) {
+        return layoutPills(items, w, 2).rows
+      },
+    })
+  }
+
+  // Todos: the task in progress, and how far through the list
+  if (settings.features.todos && view.todos && view.todos.total > 0) {
+    rows.push({
+      p: 2,
+      h: 1,
+      draw(img, x, y, w) {
+        const t = view.todos
+        text(img, '▸', x, y, C.orange)
+        const stat = '(' + t.done + '/' + t.total + ')'
+        text(img, fit(t.current || 'todo list', w - 3 * CW - textWidth(stat)), x + CW + 4, y, C.text)
+        text(img, stat, x + w - textWidth(stat), y, C.dim)
+      },
+    })
+  }
+  return rows
+}
+
+// Draw the HUD block in a card. Returns the rows it took, trimming low-priority rows to `budget`.
+function hudBlock(img, view, now, x, y, w, budget) {
+  const inner = w - 28
+  const rows = hudRows(view, now).map((r) => ({ ...r, h: r.measure ? r.measure(inner) : r.h }))
+  const total = () => rows.reduce((s, r) => s + r.h, 0)
+  // Drop by priority until it fits: todos first, then tools and config counts
+  for (const p of [2, 1]) {
+    while (total() > budget - 1 && rows.some((r) => r.p === p)) {
+      rows.splice(rows.map((r) => r.p).lastIndexOf(p), 1)
+    }
+  }
+  const h = total() * CH + 14
+  roundRect(img, x, y, w, h, 10, { fill: C.panel, fillAlpha: settings.panelAlpha, stroke: C.line, strokeAlpha: 0.8 })
+  let cy = y + 7
+  rows.forEach((r, i) => {
+    if (i > 0 && (r.p !== rows[i - 1].p || r.p === 1)) {
+      for (let dx = 14; dx < w - 14; dx += 1) blend(img, x + dx, cy - 3, C.line, 0.18)
+    }
+    r.draw(img, x + 14, cy, inner)
+    cy += r.h * CH
+  })
+  return Math.ceil((h + 4) / CH)
+}
+
+// The line above the HUD: model, effort, project, branch, how long
+function header(img, view, w) {
+  let x = PAD + 2
+  const y = 1
+  if (view.model) x += pill(img, x, y, view.model, { color: C.orange, fill: C.orange, fillAlpha: 0.18, strokeAlpha: 0.9, bold: true, textColor: C.orange }) + 6
+  else x += pill(img, x, y, 'model -', { color: C.dim }) + 6
+  if (view.effort) {
+    text(img, view.effort, x, y, C.dim)
+    x += (view.effort.length + 1) * CW
+  }
+  if (view.switched) x += pill(img, x, y, fit(view.switched.from + ' > ' + view.switched.to, 24 * CW), { color: C.amber, fill: C.amber, fillAlpha: 0.14, textColor: C.amber }) + 6
+
+  // From the right: demo tag, cost, duration, branch, project
+  let rx = w - PAD - 2
+  if (view.demo) {
+    rx -= textWidth('DEMO')
+    text(img, 'DEMO', rx, y, C.amber, 1, true)
+    rx -= 10
+  }
+  if (view.cost !== null && view.cost !== undefined) {
+    const t = '$' + (Number(view.cost) || 0).toFixed(2)
+    rx -= textWidth(t)
+    text(img, t, rx, y, C.text)
+    rx -= 12
+  }
+  if (view.elapsedMs !== null && view.elapsedMs !== undefined) {
+    const t = shortSpan(view.elapsedMs)
+    rx -= textWidth(t)
+    text(img, t, rx, y, C.soft)
+    rx -= 12
+  }
+  if (view.branch && settings.features.git) {
+    const t = fit(view.branch + (view.dirty ? '*' : ''), 14 * CW)
+    const wd = textWidth(t) + 16
+    if (rx - wd > x + 6 * CW) {
+      rx -= wd
+      pill(img, rx, y, t, { color: C.purple, textColor: C.purple })
+      rx -= 8
+    }
+  }
+  if (view.project && rx - x > 6 * CW) {
+    const t = fit(view.project, rx - x - 8)
+    rx -= textWidth(t)
+    text(img, t, rx, y, C.soft)
+  }
+}
+
+// ------------------------------------------------------------------ cards
+
+function effortLevel(effort) {
+  return { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 }[effort] || 3
+}
+
+function mainCard(img, x, y, w, h, view, now) {
+  const active = view.main.status !== 'idle' && view.main.status !== 'done'
+  card(img, x, y, w, h, C.orange, active)
+  statusDot(img, x + 18, y + CH / 2 + 8, C.orange, active, now)
+  const title = (view.model || 'model') + ' · ' + (view.effort || '-')
+  const status = view.main.status
+  const room = w - 44 - (status.length + 2) * CW
+  text(img, fit(title + (room > 24 * CW ? ' · main session' : ''), room), x + 32, y + 8, active ? C.orange : C.text, 1, true)
+  text(img, status, x + w - 14 - textWidth(status), y + 8, active ? C.orange : C.dim)
+  text(img, fit(view.main.task, w - 44), x + 32, y + 8 + CH, C.soft)
+  if (h >= 4 * CH) {
+    text(img, 'effort', x + 32, y + 8 + 2 * CH, C.dim)
+    const lvl = effortLevel(view.effort)
+    for (let i = 0; i < 5; i++) roundRect(img, x + 32 + 8 * CW + i * 18, y + 8 + 2 * CH + 7, 14, 8, 3, { fill: i < lvl ? C.orange : C.track })
+  }
+}
+
+// Folded to a few rows while idle; opens to show the three moments while it is consulting
+function advisorHeight(view, compact, tight) {
+  if (tight || view.advisor.status !== 'consulting') return 4 * CH
+  return compact ? 8 * CH : 15 * CH
+}
+
+function advisorCard(img, x, y, w, h, view, now, compact, tight) {
+  const adv = view.advisor
+  const active = adv.status === 'consulting'
+  card(img, x, y, w, h, C.purple, active)
+  statusDot(img, x + 18, y + 8 + CH / 2 - 2, C.purple, active, now)
+  text(img, fit(adv.label + ' · on call', w - 44), x + 32, y + 8, active ? C.purple : C.text, 1, true)
+  text(img, fit(w >= 34 * CW ? '/advisor · reads the full session' : '/advisor · full session', w - 32), x + 18, y + 8 + CH, C.dim)
+  if (!active || tight) {
+    // Folded: one line, naming the moment that is open while it is consulting
+    const lit = adv.chips.find((c) => c.lit)
+    const line = active ? 'consulting · ' + (lit ? lit.label : 'reviewing') : 'consults ' + adv.consults + ' · idle'
+    text(img, fit(line, w - 32), x + 18, y + 8 + 2 * CH, active ? C.purple : C.dim, active ? 1 : 0.85)
+    return
+  }
+  let cy = y + 8 + 2 * CH + 8
+  adv.chips.forEach((chip) => {
+    const ch = compact ? CH : 2 * CH - 4
+    const lit = chip.lit
+    roundRect(img, x + 12, cy, w - 24, ch, 8, {
+      fill: lit ? C.purple : undefined,
+      fillAlpha: 0.5,
+      stroke: lit ? C.purple : chip.done ? mixColor(C.line, C.purple, 0.5) : C.line,
+      strokeAlpha: lit ? 1 : 0.8,
+      glow: lit ? C.purple : undefined,
+      glowAlpha: 0.25,
+      glowR: 10,
+    })
+    text(img, fit((chip.done && !lit ? '+ ' : '') + chip.label, w - 48), x + 22, cy + (ch - CH) / 2, lit ? 0xffffff : chip.done ? C.soft : C.dim)
+    cy += ch + 6
+  })
+  text(img, 'consults ' + adv.consults + ' · moments inferred', x + 18, y + h - CH - 4, C.dim, 0.8)
+}
+
+function agentCard(img, x, y, w, h, a, now) {
+  const accent = accentOf(a.kind)
+  const active = a.status === 'running'
+  card(img, x, y, w, h, accent, active)
+  statusDot(img, x + 18, y + 8 + CH / 2 - 2, accent, active, now)
+  text(img, fit(a.label + (w >= 30 * CW ? ' · ' + a.role : ''), w - 44), x + 32, y + 8, C.text, 1, true)
+  text(img, fit(a.role + ' · ' + a.task, w - 32), x + 18, y + 8 + CH, C.soft)
+  const sg = a.status === 'running' ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
+  const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
+  text(img, fit(sg + ' ' + a.detail, w - 32), x + 18, y + 8 + 2 * CH, color)
+  if (a.chips && a.chips.length && h >= 4 * CH) {
+    let cx = x + 18
+    for (const ch of a.chips) {
+      const wChip = (ch.label.length + 2) * CW
+      if (cx + wChip > x + w - 12) break
+      const done = ch.state === 'done'
+      roundRect(img, cx, y + 8 + 3 * CH, wChip, CH - 4, 7, { stroke: done ? C.green : ch.state === 'running' ? C.text : C.line, strokeAlpha: 0.9, fill: done ? C.green : undefined, fillAlpha: 0.12 })
+      text(img, ch.label, cx + CW, y + 8 + 3 * CH - 2, done ? C.green : ch.state === 'running' ? C.text : C.dim)
+      cx += wChip + 6
+    }
+  }
+}
+
+// The markdown files Claude has read or written, newest first
+function docsCard(img, x, y, w, h, view) {
+  card(img, x, y, w, h, C.line, false)
+  const t = view.docsTotals || { read: 0, write: 0 }
+  text(img, fit('docs · ' + t.read + ' read · ' + t.write + ' saved', w - 28), x + 14, y + 6, C.soft, 1, true)
+  const docs = view.docs || []
+  const n = Math.max(0, Math.floor((h - CH - 14) / CH))
+  if (docs.length === 0) {
+    text(img, fit('no .md read yet', w - 28), x + 14, y + 6 + CH, C.dim, 0.8)
+    return
+  }
+  docs.slice(0, n).forEach((d, i) => {
+    const yy = y + 6 + (i + 1) * CH
+    disc(img, x + 19, yy + CH / 2, 3.2, docColor(d.type))
+    text(img, d.kind === 'write' ? 'SAVED' : 'READ', x + 30, yy, d.kind === 'write' ? C.green : C.dim, 1, d.kind === 'write')
+    const count = d.count > 1 ? ' x' + d.count : ''
+    text(img, fit(d.name, w - 30 - 7 * CW - count.length * CW - 14), x + 30 + 7 * CW, yy, C.text)
+    if (count) text(img, count, x + w - 14 - count.length * CW, yy, C.dim)
+  })
+}
+
+// Which agents to draw when there is room for only n: the running ones, then the newest,
+// kept in spawn order so a card does not jump around
+export function pickAgents(agents, n) {
+  if (n <= 0) return []
+  if (agents.length <= n) return agents
+  const ranked = agents.map((a, i) => ({ a, i, run: a.status === 'running' ? 1 : 0 }))
+  ranked.sort((x, y) => y.run - x.run || y.i - x.i)
+  return ranked.slice(0, n).sort((x, y) => x.i - y.i).map((r) => r.a)
+}
+
+const whoColor = (who) => ({ you: C.text, advisor: C.purple, sonnet: C.blue, checker: C.blue, haiku: C.green, swarm: C.green, update: C.amber, main: C.orange, agent: C.amber, model: C.amber }[who] || C.soft)
+
+// Log lines drawn into the picture; only used for previews (the pane uses text for these)
+function previewLog(img, y, view) {
+  text(img, 'EVENTS', 0, y, C.dim)
+  view.log.slice(-6).forEach((l, i) => {
+    const yy = y + (i + 1) * CH
+    disc(img, 5, yy + CH / 2, 3.5, whoColor(l.who))
+    text(img, fit(l.who, 9 * CW), 16, yy, whoColor(l.who))
+    text(img, fit(l.text, img.w - 16 - 10 * CW), 16 + 10 * CW, yy, l.kind === 'error' ? C.red : l.kind === 'done' ? C.green : l.kind === 'edit' ? C.amber : C.soft)
+  })
+}
+
+function crop(img, rows) {
+  const h = Math.max(1, Math.min(img.h / CH, rows)) * CH
+  return { w: img.w, h, data: img.data.subarray(0, img.w * h * 4) }
+}
+
+// ------------------------------------------------------------------ layouts
+
+export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
+  const cols = Math.min(MAX_COLS, Math.max(30, colsIn))
+  const rows = Math.min(MAX_ROWS, Math.max(6, rowsIn))
+  const W = cols * CW
+  const img = createImage(W, rows * CH, C.bg, settings.background === 'solid' ? 1 : 0)
+  // The two-column layout needs the advisor and the agents; with either off, use the single column
+  const wide = cols >= 78 && rows >= 28 && settings.features.advisor && settings.features.agents
+  const strip = rows < 14
+
+  header(img, view, W)
+  let y = 1 // rows used so far
+
+  if (strip) {
+    const used = stripLines(img, view, now, cols, rows, y)
+    return { img: crop(img, used), rows: used }
+  }
+
+  // A big banner only when there is plenty of height to spare
+  if (rows >= 54 && settings.features.banner) {
+    const S = Math.max(3, Math.min(6, Math.floor((W * 0.55) / 35)))
+    const bh = banner(img, PAD + 4, y * CH + 8, S)
+    y += Math.ceil((bh + 14) / CH)
+  }
+
+  y += hudBlock(img, view, now, PAD, y * CH + 4, W - 2 * PAD, wide ? 8 : Math.max(5, Math.floor(rows * 0.3)))
+
+  const graphRows = wide ? wideGraph(img, view, now, cols, rows, y) : stackGraph(img, view, now, cols, rows, y)
+  const used = Math.min(rows, graphRows)
+  const total = opts && opts.log ? Math.min(rows, used + 8) : used
+  if (opts && opts.log) previewLog(img, used * CH + 4, view)
+  return { img: crop(img, total), rows: total }
+}
+
+// wide: advisor and docs on the left, main and the agents on the right
+function wideGraph(img, view, now, cols, rows, y0) {
+  const W = img.w
+  const advCols = Math.max(28, Math.min(34, Math.round(cols * 0.3)))
+  const mainCol = advCols + 7
+  const mainWpx = W - mainCol * CW - PAD
+  const top = y0 * CH
+  const advActive = view.advisor.status === 'consulting'
+  const advH = advisorHeight(view, false, rows < 34)
+  advisorCard(img, PAD, top, advCols * CW, advH, view, now, false, rows < 34)
+  mainCard(img, mainCol * CW, top, mainWpx, 4 * CH, view, now)
+
+  const my = top + 2 * CH
+  link(img, [[PAD + advCols * CW, my], [mainCol * CW, my]], C.purple, advActive, now)
+  text(img, 'consult', PAD + advCols * CW + 6, my - CH - 2, advActive ? C.purple : C.dim)
+
+  const shown = pickAgents(view.agents, 3)
+  const n = Math.max(1, shown.length)
+  const gap = 12
+  const cw = Math.floor((mainWpx - gap * (n - 1)) / n)
+  const subTop = top + 4 * CH + 3 * CH
+  const subH = 6 * CH
+  if (shown.length === 0) {
+    roundRect(img, mainCol * CW, subTop, mainWpx, subH, 10, { stroke: C.line, strokeAlpha: 0.7 })
+    text(img, 'no subagents running', mainCol * CW + 18, subTop + subH / 2 - CH / 2, C.dim)
+  }
+  const fromX = mainCol * CW + Math.floor(mainWpx / 2)
+  const fromY = top + 4 * CH
+  shown.forEach((a, i) => {
+    const x = mainCol * CW + i * (cw + gap)
+    const tx = x + Math.floor(cw / 2)
+    const midY = subTop - Math.floor(1.5 * CH)
+    link(img, [[fromX, fromY], [fromX, midY], [tx, midY], [tx, subTop]], accentOf(a.kind), a.status === 'running', now)
+    agentCard(img, x, subTop, cw, subH, a, now)
+  })
+  const verifying = view.main.status === 'verifying' || view.main.status === 'done'
+  const backTop = subTop + subH + Math.floor(1.5 * CH)
+  const backW = Math.min(mainWpx, 32 * CW)
+  const backX = mainCol * CW + Math.floor((mainWpx - backW) / 2)
+  card(img, backX, backTop, backW, 2 * CH, C.orange, verifying)
+  text(img, 'back to main · verify · ship', backX + 18, backTop + CH / 2, verifying ? C.text : C.dim)
+  shown.forEach((a, i) => {
+    const x = mainCol * CW + i * (cw + gap)
+    const tx = x + Math.floor(cw / 2)
+    const upY = subTop + subH
+    const y2 = upY + Math.floor(0.75 * CH)
+    link(img, [[tx, upY], [tx, y2], [backX + backW / 2, y2], [backX + backW / 2, backTop]], C.orange, verifying && a.status === 'done', now)
+  })
+
+  // Docs under the advisor, in whatever height is left on the left
+  const leftTop = top + advH + 12
+  const rightBottom = backTop + 2 * CH
+  const leftRows = Math.floor((rightBottom - leftTop) / CH)
+  if (leftRows >= 4 && settings.features.docs) docsCard(img, PAD, leftTop, advCols * CW, leftRows * CH, view)
+  return Math.ceil(rightBottom / CH) + 1
+}
+
+// stack: one column, for narrow panes
+function stackGraph(img, view, now, cols, rows, y0) {
+  const W = img.w
+  const left = PAD
+  const wCard = W - 2 * PAD
+  // Links run down the middle of the cards, as a flow from one to the next
+  const lineX = Math.floor(W / 2)
+  const spaceRows = rows * CH
+  const f = settings.features
+  let y = y0 * CH
+  const linkH = Math.round(1.6 * CH)
+
+  // advisor (folded unless it is consulting and there is room), then the main session
+  if (f.advisor) {
+    const advH = advisorHeight(view, true, rows < 34)
+    const advActive = view.advisor.status === 'consulting'
+    advisorCard(img, left, y, wCard, advH, view, now, true, rows < 34)
+    y += advH
+    link(img, [[lineX, y], [lineX, y + linkH]], C.purple, advActive, now)
+    text(img, 'consult', lineX + 14, y + Math.round(linkH / 2 - CH / 2), advActive ? C.purple : C.dim)
+    y += linkH
+  }
+  const mainH = 4 * CH
+  mainCard(img, left, y, wCard, mainH, view, now)
+  y += mainH
+
+  // agents, as many as fit
+  if (f.agents) {
+    y += linkH
+    const subH = 5 * CH
+    const shown = pickAgents(view.agents, Math.floor((spaceRows - y) / (subH + linkH)))
+    shown.forEach((a) => {
+      link(img, [[lineX, y - linkH], [lineX, y]], accentOf(a.kind), a.status === 'running', now)
+      agentCard(img, left, y, wCard, subH, a, now)
+      y += subH + linkH
+    })
+    if (shown.length === 0 && view.agents.length === 0 && y + 3 * CH <= spaceRows) {
+      roundRect(img, left, y, wCard, 3 * CH, 10, { stroke: C.line, strokeAlpha: 0.7 })
+      text(img, 'no subagents running', left + 18, y + CH, C.dim)
+      y += 3 * CH + 8
+    } else {
+      y -= linkH - 8
+    }
+  } else {
+    y += 8
+  }
+
+  // docs in what remains
+  if (f.docs) {
+    const docRows = Math.min(7, Math.floor((spaceRows - y) / CH))
+    if (docRows >= 4) {
+      docsCard(img, left, y, wCard, docRows * CH, view)
+      y += docRows * CH
+    }
+  }
+  return Math.ceil((y + 8) / CH)
+}
+
+// strip: one line per agent, for very short panes
+function stripLines(img, view, now, cols, rows, y0) {
+  const W = img.w
+  const limits = settings.features.limits ? (view.limits || []).slice(0, 2) : []
+  bar(img, 2, y0 * CH + 8, W - 4, 6, view.ctx.pct / 100, view.ctx.pct > 80 ? C.red : C.orange)
+  let y = y0 + 1
+  if (limits.length) {
+    text(img, limits.map((l) => l.label + ' ' + l.pct + '%').join('   '), 2, y * CH, C.dim)
+    y += 1
+  }
+  const lines = [
+    { color: C.orange, name: view.model || 'model', role: 'main', status: view.main.status, detail: view.main.task, active: view.main.status !== 'idle' && view.main.status !== 'done' },
+  ]
+  if (settings.features.advisor) lines.push({ color: C.purple, name: view.advisor.label, role: 'advisor', status: view.advisor.status, detail: view.advisor.consults + ' consults', active: view.advisor.status === 'consulting' })
+  const room = Math.max(1, rows - y)
+  for (const a of settings.features.agents ? pickAgents(view.agents, Math.max(0, room - lines.length)) : []) lines.push({ color: accentOf(a.kind), name: a.label, role: a.role, status: a.status, detail: a.detail || a.task, active: a.status === 'running' })
+  const max = Math.max(1, Math.min(lines.length, room))
+  lines.slice(0, max).forEach((l, i) => {
+    const yy = (y + i) * CH
+    statusDot(img, 8, yy + CH / 2, l.color, l.active, now)
+    text(img, fit(l.name, 12 * CW), 22, yy, l.active ? C.text : C.soft)
+    text(img, fit(l.role, 9 * CW), 22 + 13 * CW, yy, C.dim)
+    text(img, fit((l.active ? SPIN[Math.floor(now / 140) % 4] + ' ' : '. ') + l.status, 12 * CW), 22 + 23 * CW, yy, l.active ? l.color : C.dim)
+    text(img, fit(l.detail, W - 22 - 36 * CW), 22 + 36 * CW, yy, C.dim)
+  })
+  return y + max + 1
+}

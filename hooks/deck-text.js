@@ -1,0 +1,82 @@
+// The dashboard as plain text elements, for terminals that cannot show pictures (or when the user
+// asks for it). It draws the same view as the picture, with the same colours and switches, using
+// only Box and Text, so it works anywhere Claude Code does.
+import { COLORS, settings, hex } from './settings.js'
+import { shortSpan } from './deck-img.js'
+
+const C = COLORS
+
+function barText(frac, width) {
+  const n = Math.round(Math.max(0, Math.min(1, frac)) * width)
+  return '█'.repeat(n) + '░'.repeat(width - n)
+}
+
+const accentOf = (kind) => ({ main: C.orange, advisor: C.purple, checker: C.blue, swarm: C.green }[kind] || C.amber)
+
+// els: { Box, Text } from $.ui.resolve(e). Returns an array of rows (elements).
+export function textRows(els, v, now) {
+  const { Box, Text } = els
+  const f = settings.features
+  const out = []
+  let k = 0
+  // One row of coloured pieces: each piece is [text, colorNumber|undefined, bold?]
+  const row = (pieces) =>
+    Box({
+      key: 'r' + k++,
+      flexDirection: 'row',
+      children: pieces.map(([t, color, bold], i) => Text({ key: 'p' + i, color: color === undefined ? undefined : hex(color), bold: bold === true, dimColor: color === C.dim, wrap: 'truncate-end', children: [t] })),
+    })
+
+  // header: model, effort, a recent switch, then project, branch, time, cost
+  const head = [[v.model || 'model -', v.model ? C.orange : C.dim, true], [v.effort ? ' ' + v.effort : '', C.dim]]
+  if (v.switched) head.push(['  ' + v.switched.from + ' > ' + v.switched.to, C.amber])
+  const tail = []
+  if (v.project) tail.push(v.project)
+  if (f.git && v.branch) tail.push(v.branch + (v.dirty ? '*' : ''))
+  if (v.elapsedMs !== null && v.elapsedMs !== undefined) tail.push(shortSpan(v.elapsedMs))
+  if (v.cost !== null && v.cost !== undefined) tail.push('$' + (Number(v.cost) || 0).toFixed(2))
+  if (v.demo) tail.push('DEMO')
+  out.push(row([...head, ['   ' + tail.join('  '), C.soft]]))
+
+  // usage
+  const ctx = v.ctx
+  out.push(row([['context  ', C.dim], [barText(ctx.pct / 100, 16), ctx.pct > 80 ? C.red : ctx.pct > 60 ? C.amber : C.orange], ['  ' + ctx.pct + '%  ' + Math.round(ctx.tokens / 1000) + 'k/' + Math.round(ctx.window / 1000) + 'k', C.text]]))
+  if (f.limits) {
+    if ((v.limits || []).length === 0) out.push(row([['limits   ', C.dim], ['- no plan limits reported yet', C.dim]]))
+    for (const l of v.limits || []) {
+      const reset = shortSpan(l.resetsInMs)
+      out.push(row([[l.label.padEnd(9), C.dim], [barText(l.pct / 100, 16), l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue], ['  ' + l.pct + '%' + (reset ? '  ' + reset : ''), C.text]]))
+    }
+  }
+  if (f.env && v.env) {
+    out.push(row([['CLAUDE.md ', C.dim], [String(v.env.claudeMd), C.text, true], ['  rules ', C.dim], [String(v.env.rules), C.text, true], ['  MCP ', C.dim], [v.env.unreadable && v.env.mcp === 0 ? '?' : String(v.env.mcp), C.text, true], ['  hooks ', C.dim], [String(v.env.hooks), C.text, true]]))
+  }
+  if (f.tools && v.tools && (v.tools.counts.length > 0 || v.tools.running.length > 0)) {
+    const pieces = []
+    for (const t of v.tools.running.slice(0, 2)) pieces.push(['◐ ' + t.name + (t.detail ? ' ' + t.detail : '') + '  ', C.orange])
+    for (const t of v.tools.counts) pieces.push([(t.fail > 0 && t.ok === 0 ? '✗ ' : '✓ ') + t.name + ' ×' + (t.ok + t.fail) + '  ', t.fail > 0 && t.ok === 0 ? C.red : C.green])
+    out.push(row(pieces))
+  }
+  if (f.todos && v.todos && v.todos.total > 0) out.push(row([['▸ ', C.orange], [v.todos.current || 'todo list', C.text], ['  (' + v.todos.done + '/' + v.todos.total + ')', C.dim]]))
+
+  // the cast: advisor, main session, each agent
+  const status = (s) => (s === 'running' || s === 'consulting' || s === 'driving' || s === 'planning' || s === 'verifying' ? '●' : '○')
+  out.push(row([[' ', undefined]]))
+  if (f.advisor) {
+    const a = v.advisor
+    const lit = a.chips.find((c) => c.lit)
+    out.push(row([[status(a.status) + ' ', C.purple], [a.label + ' ', C.text, true], [a.status === 'consulting' ? 'consulting · ' + (lit ? lit.label : 'reviewing') : 'consults ' + a.consults + ' · idle', a.status === 'consulting' ? C.purple : C.dim]]))
+  }
+  out.push(row([[status(v.main.status) + ' ', C.orange], [(v.model || 'main') + ' ', C.text, true], [v.main.status + ' · ' + v.main.task, C.soft]]))
+  if (f.agents) {
+    for (const a of v.agents.slice(-4)) out.push(row([[status(a.status) + ' ', accentOf(a.kind)], [a.label + ' ', C.text, true], [a.role + ' · ' + a.detail, a.status === 'failed' ? C.red : a.status === 'done' ? C.green : C.soft]]))
+  }
+
+  if (f.docs) {
+    const t = v.docsTotals || { read: 0, write: 0 }
+    out.push(row([[' ', undefined]]))
+    out.push(row([['docs ', C.soft, true], [t.read + ' read · ' + t.write + ' saved', C.dim]]))
+    for (const d of (v.docs || []).slice(0, 5)) out.push(row([[(d.kind === 'write' ? 'SAVED ' : 'READ  '), d.kind === 'write' ? C.green : C.dim], [d.name, C.text], [d.count > 1 ? '  x' + d.count : '', C.dim]]))
+  }
+  return out
+}

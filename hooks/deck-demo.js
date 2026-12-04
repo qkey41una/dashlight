@@ -1,0 +1,120 @@
+// A scripted run for trying the dashboard without a real session. It is a pure
+// function of time, so the same second always draws the same picture.
+export const DEMO_SECONDS = 34
+
+const clamp01 = (x) => Math.max(0, Math.min(1, x))
+const between = (t, a, b) => t >= a && t < b
+
+export function demoState(t) {
+  const ctx = 0.08 + 0.38 * clamp01(t / 28)
+  const cost = 0.02 + 0.39 * clamp01(t / 28)
+  const consultPlan = between(t, 2, 5)
+  const consultErr = between(t, 14, 17)
+  const consultDone = between(t, 22, 25)
+  const driving = t >= 5 && t < 25
+  const swarmDone = clamp01((t - 6) / 7)
+  const checkerFail = between(t, 10, 14)
+  const checkerPass = t >= 18
+
+  const state = {
+    demo: true,
+    model: 'Opus 5.5',
+    effort: 'high',
+    mode: 'default',
+    ctx: { pct: Math.round(ctx * 100), tokens: Math.round(ctx * 200000), window: 200000 },
+    cost,
+    project: 'my-project',
+    branch: 'main',
+    dirty: t > 9,
+    elapsedMs: (12 * 60 + t) * 1000,
+    switched: between(t, 20, 27) ? { from: 'Sonnet 5.5', to: 'Opus 5.5' } : null,
+    limits: [
+      { label: '5h', pct: 23 + Math.round(t / 4), resetsInMs: (3 * 60 + 12) * 60000 - t * 1000 },
+      { label: '7d', pct: 41, resetsInMs: 3 * 24 * 3600000 },
+    ],
+    env: { claudeMd: 2, rules: 3, mcp: 4, hooks: 16, unreadable: false },
+    tools: {
+      counts: [
+        { name: 'Bash', ok: 9 + Math.floor(t * 0.5), fail: 0, at: 9 },
+        { name: 'Bash', ok: 0, fail: t >= 10.5 ? 1 : 0, at: 1 },
+        { name: 'Read', ok: 3 + Math.floor(t / 3), fail: 0, at: 8 },
+        { name: 'Edit', ok: t > 9 ? 2 : 0, fail: 0, at: 7 },
+        { name: 'Skill', ok: 1, fail: 0, at: 6 },
+      ].filter((c) => c.ok + c.fail > 0),
+      running: driving && Math.floor(t) % 4 < 3 ? [{ name: 'Edit', detail: 'auth/session.ts' }] : [],
+    },
+    todos: { done: Math.min(4, Math.floor(t / 6)), total: 5, current: 'Port the auth module to Rust' },
+    docs: [
+      { name: 'docs/architecture.md', type: 'doc', kind: 'read', count: 2 },
+      { name: 'rules/coding-style.md', type: 'rule', kind: 'read', count: 1 },
+      { name: 'kb-ingest/SKILL.md', type: 'skill', kind: 'read', count: 1 },
+      { name: 'CLAUDE.md', type: 'claude', kind: 'read', count: 1 },
+      { name: 'MEMORY.md', type: 'memory', kind: t > 22 ? 'write' : 'read', count: 3 },
+    ].slice(0, 1 + Math.min(4, Math.floor(t / 3))),
+    docsTotals: { read: 4 + Math.floor(t / 4), write: t > 22 ? 1 : 0 },
+    main: {
+      status: t < 2 ? 'idle' : t < 5 ? 'planning' : t < 25 ? 'driving' : t < 28 ? 'verifying' : 'done',
+      task: t < 2 ? 'waiting for a task' : t < 5 ? 'new task received · planning' : t < 25 ? 'drives the build · writes diffs · runs tests' : t < 28 ? 'verify · all checks passed' : 'shipped · all checks passed',
+    },
+    advisor: {
+      label: 'Fable 5.2',
+      status: consultPlan || consultErr || consultDone ? 'consulting' : 'idle',
+      consults: (t > 5 ? 1 : 0) + (t > 17 ? 1 : 0) + (t > 25 ? 1 : 0),
+      chips: [
+        { key: 'plan', label: 'before a plan locks', hint: 'what did the plan miss?', lit: consultPlan, done: t >= 5 },
+        { key: 'error', label: 'error repeats twice', hint: 'root cause or rabbit hole?', lit: consultErr, done: t >= 17 },
+        { key: 'done', label: 'before calling done', hint: 'did the diff break anything?', lit: consultDone, done: t >= 25 },
+      ],
+    },
+    agents: [],
+    log: [],
+    prompt: 'Move the API to Rust. Done means: every test passes',
+  }
+
+  if (t >= 6) {
+    const chips = ['grep', 'files', 'tags', 'docs', 'specs', 'summary']
+    const n = Math.round(swarmDone * chips.length)
+    state.agents.push({
+      id: 'a1',
+      kind: 'swarm',
+      label: 'Haiku 5.5',
+      role: 'swarm x6',
+      status: swarmDone >= 1 ? 'done' : 'running',
+      task: 'bulk work',
+      detail: 'medium',
+      chips: chips.map((c, i) => ({ label: c, state: i < n ? 'done' : i === n && swarmDone < 1 ? 'running' : 'wait' })),
+    })
+    state.agents.push({
+      id: 'a2',
+      kind: 'checker',
+      label: 'Sonnet 5.5',
+      role: 'checker',
+      status: t < 9 ? 'waiting' : checkerPass ? (t >= 22 ? 'done' : 'running') : checkerFail ? 'failed' : 'running',
+      task: 'tries to break it',
+      detail: t < 9 ? 'changes nothing' : checkerFail ? '12/14 failed again' : checkerPass ? '14/14 tests passed' : 'npm test',
+      chips: [],
+    })
+  }
+
+  const log = []
+  const add = (at, who, text, kind) => {
+    if (t >= at) log.push({ at, who, text, kind: kind || 'info' })
+  }
+  add(20, 'model', 'switched Sonnet 5.5 > Opus 5.5')
+  add(1, 'you', 'Move the API to Rust. Done means: every test passes')
+  add(2.5, 'advisor', 'plan check · what did the plan miss?')
+  add(5, 'advisor', 'reviewed · plan holds')
+  add(6, 'haiku', 'spawned · swarm x6')
+  add(6.5, 'sonnet', 'spawned · checker')
+  add(9, 'update', 'src/auth/session.ts  +42 -7', 'edit')
+  add(10.5, 'sonnet', 'npm test  2 failed', 'error')
+  add(13, 'haiku', 'scanned 214 files · pulled auth docs', 'done')
+  add(14.5, 'advisor', 'root cause: stale session cache')
+  add(17, 'advisor', 'reviewed')
+  add(18, 'update', 'src/auth/cache.ts  +9 -3', 'edit')
+  add(20, 'sonnet', 'npm test  14 passed', 'done')
+  add(22.5, 'advisor', 'before done: diff verified clean')
+  add(25, 'main', 'shipped · verified', 'done')
+  state.log = log.slice(-8)
+  return state
+}
