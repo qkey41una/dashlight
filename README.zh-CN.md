@@ -1,0 +1,113 @@
+# dashlight
+
+[English](README.md) · **简体中文**
+
+Claude Code 的实时仪表盘，放在侧边面板里。它显示 claude-hud 有的那些数字，再加上数字背后的 agent、工具和文件，画成一张真正的图片：柔和的卡片、沿虚线移动的圆点、透明背景，终端本身的背景会透出来。
+
+<p align="center">
+  <img src="docs/preview-dark.png" alt="深色终端里的 dashlight" width="420">
+  &nbsp;
+  <img src="docs/preview-light.png" alt="浅色终端里的 dashlight" width="420">
+</p>
+
+<sub>两张图都是内置 `/deck-demo` 演示的渲染结果（右上角标着 DEMO），不是真实会话。</sub>
+
+它只观察。每个 hook 都先放行事件、事后再记录，显示部分出错会被吞掉，所以 dashlight 不会改变任何工具、回合或 agent 的行为。
+
+## 安装
+
+在 Claude Code 里：
+
+```
+/plugin marketplace add qkey41una/dashlight
+/plugin install dashlight@dashlight
+```
+
+在弹出的面板里选择安装范围，如果没有立即生效再运行 `/reload-plugins`。
+
+想从本地克隆试用，把文件夹加进去即可（`/plugin marketplace add ./dashlight`），或者不安装、只在一次会话里加载：
+
+```
+claude --plugin-dir /path/to/dashlight
+```
+
+## 使用
+
+| 命令 | 作用 |
+|---|---|
+| `/deck` | 在输入框旁边或上方打开仪表盘 |
+| `/deck-full` | 占满整个窗口 |
+| `/deck-demo` | 播放 34 秒的脚本演示（标着 DEMO），不用真实会话就能看它动起来 |
+| `/deck-info` | 显示面板的宽度和绘制方式，用于判断它是太宽还是太窄 |
+
+面板每次打开时都会请求宽度（`pane_columns`，默认 64）。你手动拖过宽度的话，以你的为准；改了设置后，关掉 `/deck` 再重新打开才会生效。
+
+## 显示什么
+
+仪表盘由三张卡片组成，下面是各个 agent 和文件。
+
+**用量**
+- 上下文，以及会话报告的每个套餐额度（5 小时、7 天），各画成一条仪表，并标出距离重置的时间。没有额度数据时会直接说明，不会显示 0%。
+- 5 小时额度的预测：按最近半小时的速度，多久会用完。显示为琥珀色的 `out 38m`，替换原来的重置时间，且只在比重置更早时才出现。
+- 上下文和 5 小时额度最近一小时的趋势线，画在各自仪表旁边。压缩会显示为一次下降。需要观察约两分钟后才会出现。
+
+**活动**
+- 工具：正在运行的，以及已完成的计数（`✓ Bash ×17`）。
+- 本轮：进行中显示耗时、工具数、编辑、错误、拒绝次数和花费；结束后变成回执，保留到下一轮开始。花费是会话费用在本轮内的增量，没有费用数据时不显示。
+- 会话内编辑累计的增减行数（在本轮行的右端，横条里也有）。
+- 正在进行的待办，以及清单完成了多少。
+- 权限检查，一格一个：绿色是规则放行，蓝色是询问后通过，琥珀色是等你回答，红色是拒绝。只统计模型自己发起的工具调用。
+
+**配置**
+- CLAUDE.md、rules、MCP 服务器和 hooks 的数量，计数方式与 claude-hud 一致。
+- 提示缓存：主对话各次响应的命中率，以及还能保温多久、何时变冷。
+
+**标题行**
+- 会话名（你用 `/rename` 或 `--name` 设的，否则是 Claude Code 生成的标题）、模型和版本、effort、项目、git 分支（有改动时带 `*`）、会话已运行多久、费用。模型切换会显示 40 秒并记入日志。
+
+**Agent 与文件**
+- 顾问、主会话和每个子 agent 各一张卡。只有正在工作的卡片边框是亮的，空闲的很淡。
+- 读取或保存过的 markdown 文件，按类型区分：rule、skill、CLAUDE.md、memory、其他。
+
+**输入框上方的一行**
+- 一条横条：模型、上下文、额度、工具、缓存、改动行数和会话时长，面板关着也能看到。它与 claude-hud 这类状态栏的内容有重复，不想要两份的话，关掉 `show_band`（或关掉另一个状态栏）。
+
+**提醒**
+- 上下文（默认 85%）或任一套餐额度（默认 90%）越线时弹一条消息。同一项只提醒一次，数字回落五个点以后才会再次提醒。
+
+顾问的回复是加密的，所以只能显示次数和时间。
+
+## 设置
+
+在 `/config` 里，位于本插件名下。改动在新会话中生效，或运行 `/reload-plugins` 后生效。
+
+| 设置 | 默认 | 含义 |
+|---|---|---|
+| `theme` | `auto` | `auto` 跟随 Claude Code 自己的浅色主题；也可强制 `dark` 或 `light` |
+| `background` | `transparent` | `transparent` 让终端背景透出来；`solid` 填满底色（终端把透明部分画错时用这个） |
+| `renderer` | `auto` | `image`、`text` 或 `auto`。图片需要能显示图片的终端（Ghostty、kitty、WezTerm）；其他终端、tmux 和 ssh 下 `auto` 会用文字版 |
+| `fps` | `10` | 有任务运行时每秒重绘次数 |
+| `pane_columns` | `64` | 侧边面板请求的宽度（40 到 120） |
+| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | 全部开启 | 每个部分一个开关 |
+| `alert_context` | `85` | 上下文达到多少百分比时提醒一次；`0` 为关闭 |
+| `alert_limit` | `90` | 套餐额度同上 |
+| `color_main` `color_advisor` `color_checker` `color_swarm` `color_error` `color_warn` | 空 | 覆盖颜色，每个填六位十六进制，如 `#d97757` |
+
+## 需要知道的
+
+- **dashlight 自己算的数字。** 改动行数来自 Edit 和 Write 报告的补丁，包括子 agent 的编辑；MultiEdit 和笔记本编辑不报告补丁，没有计入，所以可能和 Claude Code 自己的数字不一致。缓存命中率、5 小时预测和趋势线也是 dashlight 根据会话上报的数据推算的。
+- **`auto` 主题** 只跟随 Claude Code 的浅色主题。Claude Code 不会告诉 mod 终端真实的背景色，颜色看起来不对时，请自己设置 `theme`。
+- **透明** 是图片自带的 alpha 通道。终端如果显示成一块实心的框，把 `background` 设为 `solid`。
+- **文字版回退。** 不支持图片时，同一份视图用纯文字画出来，颜色和开关都一样。
+- **横条** 由 Claude Code 画在输入框上方的位置，永远显示真实数据，不会显示演示数据。
+
+## 文件
+
+- `hooks/` mod 本体：设置、绘制、PNG 编码器、实时状态、文字版。
+- `skills/dashboard-guide/` 向 Claude 解释这个仪表盘的 skill。
+- `tools/gen-font.py` 从 Maple Mono（SIL OFL）重新生成点阵字体数据。
+- `tests/` 用 `claude plugin test` 运行；`tools/smoke.sh` 在真实的 Claude Code 里加载一次插件。
+
+## 许可
+
+代码使用 MIT 协议（见 `LICENSE`）。`hooks/font-lg.js` 和 `hooks/font-lg-bold.js` 里的点阵字体数据派生自 [Maple Mono](https://github.com/subframe7536/maple-font)，仍遵循 SIL 开放字体许可 1.1（见 `OFL.txt`）。

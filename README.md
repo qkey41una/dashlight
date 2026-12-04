@@ -1,8 +1,18 @@
 # dashlight
 
-A live dashboard for Claude Code, in a pane. It puts the numbers claude-hud shows, and the agents, tools and files behind them, in one panel drawn as a real picture: thin rounded cards with a soft glow, round dots that travel along dashed links, and a transparent background so your terminal shows through.
+**English** · [简体中文](README.zh-CN.md)
 
-It only watches. Every hook lets the event through first and records it after; a failure in the display is swallowed, so it cannot change what a tool, turn or agent does.
+A live dashboard for Claude Code, in a side pane. It shows what claude-hud shows, plus the agents, tools and files behind the numbers, drawn as a real picture: soft cards, round dots that travel along dashed links, and a transparent background so your terminal shows through.
+
+<p align="center">
+  <img src="docs/preview-dark.png" alt="dashlight on a dark terminal" width="420">
+  &nbsp;
+  <img src="docs/preview-light.png" alt="dashlight on a light terminal" width="420">
+</p>
+
+<sub>Both pictures are rendered from the built-in `/deck-demo` run (marked DEMO), not from a real session.</sub>
+
+It only watches. Every hook lets the event through first and records it afterwards, and a failure in the display is swallowed, so dashlight cannot change what a tool, a turn or an agent does.
 
 ## Install
 
@@ -13,55 +23,83 @@ In Claude Code:
 /plugin install dashlight@dashlight
 ```
 
-Choose a scope in the panel that opens, then `/reload-plugins` if it is not applied already. To try it from a local clone, add the folder instead: `/plugin marketplace add ./dashlight`.
+Choose a scope in the panel that opens, then run `/reload-plugins` if it is not applied yet.
+
+To try it from a local clone, add the folder instead (`/plugin marketplace add ./dashlight`), or load it for one session without installing:
+
+```
+claude --plugin-dir /path/to/dashlight
+```
 
 ## Use
 
-For a one-off session without installing, load the folder directly:
+| Command | What it does |
+|---|---|
+| `/deck` | Opens the dashboard beside or above the prompt |
+| `/deck-full` | Uses the whole window |
+| `/deck-demo` | Plays a 34 second scripted run (marked DEMO), so you can see it move without a real session |
+| `/deck-info` | Says how wide the pane is and what it was drawn with, for when it looks too wide or too narrow |
 
-```
-claude --plugin-dir /path/to/this-folder
-```
-
-- `/deck` opens the dashboard beside or above the prompt.
-- `/deck-full` uses the whole window.
-- `/deck-demo` plays a 34 second scripted run (marked DEMO) so you can see it move.
-- `/deck-info` says how wide the pane is and what the dashboard was drawn with, for when it looks too wide or too narrow.
+The pane asks for its width each time it opens (`pane_columns`, default 64). If you drag it to another width, yours wins; close and reopen `/deck` to apply a new setting.
 
 ## What it shows
 
-- The session's name (what you set with `/rename` or `--name`, otherwise the title Claude Code generated), above the picture so any script shows.
-- Model and version, effort, project, git branch (with `*` when there are changes), how long the session has run (a resumed session counts from its first launch), cost. A model switch is shown for 40 seconds and logged.
-- Context, and every plan limit the session reports (5 hour, 7 day) with the time until it resets. With no limits reported it says so instead of showing 0%.
-- A forecast for the 5 hour limit: when it will run out at the pace of the last half hour, shown in amber (`out 38m`) in place of the reset time, and only when that is sooner than the reset.
-- The prompt cache: its hit rate over the main conversation's responses, and how long it stays warm before it goes cold.
-- Small trend lines for context and the 5 hour limit over the last hour. A compaction shows as a drop.
-- The turn: while it runs, how long, how many tools, edits, errors and denials, and what it has cost; once it ends, the same as a receipt that stays until the next turn. The cost is how far the session's figure rose during the turn, and is left out when no cost is reported.
-- Lines added and removed by edits in the session (total at the right of the turn row, and in the band). Counted by dashlight from the patch that Edit and Write report, including edits by subagents; MultiEdit and notebook edits report no patch and are not counted, so the figure can differ from Claude Code's own.
-- Permission checks: one cell for each of the last checks on the model's own tool calls: green allowed by a rule, blue asked and approved, amber waiting for an answer, red denied. Checks that plugins raise themselves are left out.
-- A one-line band above the prompt (model, context, limits, tools, cache, time) that stays visible when the pane is closed.
-- A message when context or a plan limit passes a threshold (85 and 90 percent by default).
-- Counts of CLAUDE.md files, rules, MCP servers and hooks, counted from the same files and by the same rules as claude-hud.
-- Tool tallies for the main loop (`Bash ×17`, failures apart), the tool running now, and todo progress.
+The dashboard is three cards, then the cast and the files.
+
+**Usage**
+- Context, and every plan limit the session reports (5 hour, 7 day), each as a gauge with the time until it resets. With no limits reported it says so instead of showing 0%.
+- A forecast for the 5 hour limit: when it will run out at the pace of the last half hour. It shows in amber (`out 38m`) in place of the reset time, and only when that is sooner than the reset.
+- Trend lines for context and the 5 hour limit over the last hour, beside their gauges. A compaction shows as a drop. They appear after about two minutes of observation.
+
+**Activity**
+- Tools: what is running now, then the finished tallies (`✓ Bash ×17`).
+- The turn: while it runs, how long, how many tools, edits, errors and denials, and what it has cost. Once it ends, the same as a receipt that stays until the next turn. The cost is how far the session's figure rose during the turn, and is left out when no cost is reported.
+- Lines added and removed by edits in the session (total at the right of the turn row, and in the band).
+- The todo in progress, and how far through the list.
+- Permission checks, one cell each: green allowed by a rule, blue asked and approved, amber waiting for an answer, red denied. Only the model's own tool calls count.
+
+**Setup**
+- Counts of CLAUDE.md files, rules, MCP servers and hooks, counted the way claude-hud counts them.
+- The prompt cache: hit rate over the main conversation's responses, and how long it stays warm before it goes cold.
+
+**Header**
+- Session name (what you set with `/rename` or `--name`, otherwise the title Claude Code generated), model and version, effort, project, git branch (with `*` when there are changes), how long the session has run, cost. A model switch is shown for 40 seconds and logged.
+
+**Agents and files**
+- The advisor, the main session and each subagent as cards. A card has a bright edge only while it is working; idle ones are faint.
 - The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
-- The advisor, the main session and each subagent as cards, with dots travelling along the links.
+
+**One line above the prompt**
+- A band with model, context, limits, tools, cache, lines changed and session time, visible even when the pane is closed. It repeats what a status line such as claude-hud shows; turn off `show_band` (or the other status line) if you do not want both.
+
+**Messages**
+- A message when context (85% by default) or a plan limit (90%) is passed. It shows once, and again only after the figure has dropped five points below.
 
 The advisor's replies are encrypted, so only the count and timing show.
 
 ## Settings
 
-In `/config`, under the plugin's name:
+In `/config`, under the plugin's name. A change applies in a new session, or after `/reload-plugins`.
 
-- `theme`: auto (follows Claude Code), dark or light. `background`: transparent or solid.
-- `renderer`: auto, image or text. A picture needs a terminal that draws images (Ghostty, kitty, WezTerm); anywhere else, and under tmux or ssh, `auto` uses a text version.
-- `fps`: how often the picture redraws while something is working. `pane_columns`: how wide the side pane asks to be (default 64).
-- One switch for each part: session name, band, banner, limits, forecast, config counts, cache, tools, todos, git, advisor, agents, docs, trends, receipt, gate, changes, log.
-- `alert_context` and `alert_limit`: the percent at which a message shows once; 0 turns it off. It shows again only after the figure has dropped five points below.
-- Six colour overrides, each a six digit hex such as `#d97757`.
+| Setting | Default | Meaning |
+|---|---|---|
+| `theme` | `auto` | `auto` follows Claude Code's own light theme; `dark` or `light` to force one |
+| `background` | `transparent` | `transparent` lets the terminal show through; `solid` fills it (use this if your terminal draws the transparent parts wrongly) |
+| `renderer` | `auto` | `image`, `text`, or `auto`. A picture needs a terminal that draws images (Ghostty, kitty, WezTerm); anywhere else, and under tmux or ssh, `auto` uses a text version |
+| `fps` | `10` | Redraws per second while something is working |
+| `pane_columns` | `64` | Width the side pane asks for (40 to 120) |
+| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | all on | One switch for each part |
+| `alert_context` | `85` | Percent of context at which a message shows once; `0` turns it off |
+| `alert_limit` | `90` | The same for plan limits |
+| `color_main` `color_advisor` `color_checker` `color_swarm` `color_error` `color_warn` | empty | Colour overrides, each a six digit hex such as `#d97757` |
 
-The band repeats what a status line such as claude-hud's shows, one line above the prompt; turn off `show_band` (or the other status line) if you do not want both.
+## Good to know
 
-A change applies in a new session, or after `/reload-plugins`.
+- **Figures dashlight computes itself.** Lines changed come from the patches Edit and Write report, subagents included; MultiEdit and notebook edits report no patch and are not counted, so the figure can differ from Claude Code's own. Cache hit rate, the 5 hour forecast and the trend lines are also derived by dashlight from what the session reports.
+- **`auto` theme** follows Claude Code's light theme only. Claude Code does not tell a mod the terminal's real background, so if the colours look wrong, set `theme` yourself.
+- **Transparency** is the picture's own alpha. If your terminal shows a solid box instead, set `background` to `solid`.
+- **Text fallback.** Without image support the same view is drawn with plain text, the same colours and the same switches.
+- **The band** is drawn by Claude Code in a slot above the prompt; it always shows real data, never the demo.
 
 ## Files
 
