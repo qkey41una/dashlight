@@ -61,7 +61,8 @@ function commandWord(seg) {
 function withoutRedirects(args) {
   const out = []
   for (let i = 0; i < args.length; i++) {
-    if (/^\d*>>?&?\d*$/.test(args[i])) {
+    // A bare > or >> or 2> takes the next word as its target; 2>&1 and >file are complete in themselves
+    if (/^\d*>>?$/.test(args[i])) {
       i++
       continue
     }
@@ -76,11 +77,28 @@ function stripHeredocs(command) {
   return command.replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, (m) => m.slice(0, m.indexOf('\n')))
 }
 
+// The value of a flag such as `-C dir`
+function flagValue(args, flag) {
+  const i = args.indexOf(flag)
+  return i >= 0 && i + 1 < args.length ? args[i + 1].replace(/^['"]|['"]$/g, '') : null
+}
+
+// Returns [word, 'read' | 'write'], or [word, kind, dir] when an earlier `cd` (or `git -C dir`) means
+// the word is relative to that folder, not to the session's.
 export function bashNotes(commandText) {
   const out = []
   const command = stripHeredocs(commandText)
+  let base = null
   for (const seg of segments(command)) {
     const { cmd, args } = commandWord(seg)
+    if (cmd === 'cd') {
+      const arg = (args[0] || '').replace(/^['"]|['"]$/g, '')
+      if (arg === '' || arg === '-') base = null
+      else if (arg.startsWith('/') || arg.startsWith('~') || arg.startsWith('$')) base = arg
+      else base = base ? base + '/' + arg : arg
+      continue
+    }
+    const where = (cmd === 'git' ? flagValue(args, '-C') : null) || base
     // Text that is only being printed or recorded is not a file: a commit message, an echo
     // (a message flag, alone as -m or combined as -am, or --message, --body, --title)
     let scan = seg.replace(/(?:^|\s)(?:-[A-Za-z]*m|--message|--body|--title|--notes|--description)(?:\s+|=)(["'])(?:(?!\1)[^\\]|\\.)*\1/g, ' ')
@@ -108,7 +126,8 @@ export function bashNotes(commandText) {
       const redirected = new RegExp('>>?\\s*[\'"]?' + escapeRe(w)).test(seg)
       // mv's sources are gone afterwards: only its destination is a save
       if (cmd === 'mv' && w !== target) continue
-      out.push([w, redirected || writesAll || (target !== null && w === target) ? 'write' : 'read'])
+      const kind = redirected || writesAll || (target !== null && w === target) ? 'write' : 'read'
+      out.push(where && !w.startsWith('/') ? [w, kind, where] : [w, kind])
     }
   }
   return out

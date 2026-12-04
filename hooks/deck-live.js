@@ -23,6 +23,7 @@ let view = { cols: 0, rasterRows: 0, avail: 0 }
 let lastEventAt = 0
 let busy = false
 let slowTimer = null
+let toolSeq = 0
 let lastLayout = null
 const IDLE_STOP_MS = 600000
 
@@ -81,11 +82,11 @@ export function redact(text) {
       // NAME=value, NAME: value, including quoted values and a Bearer/Basic prefix already masked. A
       // count such as max_tokens=4096 is not a secret; a number after any other name still is.
       .replace(new RegExp('(' + NAME + ')["\']?\\s*[=:]\\s*(?:"[^"]*"|\'[^\']*\'|(?:(?:Bearer|Basic)\\s+)?\\S+)', 'gi'), (m, name) => (/tokens$/i.test(name) && /[=:]\s*["']?\d+["']?$/.test(m) ? m : name + '=***'))
-      // mysql -pSECRET: the password follows -p with no space
-      .replace(/(\bmysql(?:dump)?\b[^\n]*?\s)-p(\S+)/g, '$1-p***')
+      // mysql -pSECRET (and its kin): the password follows -p with no space
+      .replace(/(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump|mycli)\b[^\n]*?\s)-p(\S+)/g, '$1-p***')
       // user:password@host in a URL, and curl -u user:password
       .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+):[^\s/@]+@/gi, '$1:***@')
-      .replace(/(\s-u\s+)[^\s:]+:\S+/g, '$1***')
+      .replace(/(\bcurl\b[^\n]*?\s-u\s+)[^\s:]+:\S+/g, '$1***')
       // --token X, --password X, --api-key=X
       .replace(/(--[A-Za-z-]*(?:token|password|passwd|secret|api-?key)[A-Za-z-]*)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1 ***')
   )
@@ -227,7 +228,9 @@ export async function refreshGit($, cwd) {
         const head = await $.process.run(['git', 'rev-parse', '--short', 'HEAD'], { cwd, timeoutMs: 4000 })
         name = head.exitCode === 0 ? String(head.stdout).trim() : ''
       }
-      const status = await $.process.run(['git', 'status', '--porcelain'], { cwd, timeoutMs: 4000 })
+      // --no-optional-locks: a plain `git status` may refresh and rewrite the index, and would then
+      // collide with the user's own git command or an IDE running at the same moment
+      const status = await $.process.run(['git', '--no-optional-locks', 'status', '--porcelain'], { cwd, timeoutMs: 4000 })
       state.branch = name
       state.dirty = status.exitCode === 0 && String(status.stdout).trim() !== ''
     }
@@ -348,7 +351,7 @@ export async function onStepDone($, e, result) {
 export async function onToolStart($, e) {
   const now = await $.clock.now()
   if (e.agentId === undefined) {
-    state.tools.running.set(e.tool_use_id || String(now), { name: toolLabel(e.tool), detail: targetOf(e), at: now })
+    state.tools.running.set(e.tool_use_id || 'anon-' + ++toolSeq, { name: toolLabel(e.tool), detail: targetOf(e), at: now })
     state.turn.calls += 1
     state.main.status = state.main.status === 'planning' && state.turn.calls < 2 ? 'planning' : 'driving'
     state.main.task = describe(e)
@@ -368,7 +371,16 @@ export async function onToolEnd($, e, result) {
   const edit = !denied && !failed && EDIT_TOOLS.has(e.tool)
   if (e.agentId === undefined) {
     if (e.tool_use_id) state.tools.running.delete(e.tool_use_id)
-    else state.tools.running.clear()
+    else {
+      // No id to match: the oldest running call of the same tool is the one that finished
+      const name = toolLabel(e.tool)
+      for (const [key, t] of state.tools.running) {
+        if (t.name === name) {
+          state.tools.running.delete(key)
+          break
+        }
+      }
+    }
     const name = toolLabel(e.tool)
     const tally = state.tools.counts.get(name) || { ok: 0, fail: 0, at: 0 }
     if (denied || failed) tally.fail += 1
@@ -469,7 +481,7 @@ export async function onTurnComplete($, e) {
     state.tools.running.clear()
     // A turn cut short leaves no result to come: its agents are not still running. After a normal
     // answer a background agent may carry on, so those keep their state.
-    if (e.reason !== 'answer') {
+    if (e.reason !== undefined && e.reason !== 'answer') {
       for (const a of state.agents) {
         if (a.status === 'running') {
           a.status = 'stopped'
@@ -477,7 +489,7 @@ export async function onTurnComplete($, e) {
         }
       }
     }
-    state.main = { status: 'done', task: e.reason === 'answer' ? 'finished · ' + Math.round((e.durationMs || 0) / 1000) + 's' : String(e.reason), doneAt: now }
+    state.main = { status: 'done', task: e.reason === 'answer' ? 'finished · ' + Math.round((e.durationMs || 0) / 1000) + 's' : e.reason ? String(e.reason) : 'stopped', doneAt: now }
     await touch($)
     // Settle to idle after the card's 6 seconds even if nothing else happens
     $.clock.after(6100, () => $.ui.invalidate('ui.render'))
@@ -583,10 +595,12 @@ function checkAlerts($) {
 
 export async function onMeasure($, e) {
   const now = await $.clock.now()
-  state.ctx = {
-    pct: Math.round(Number(e.context.percent) || 0),
-    tokens: e.context.tokens ?? 0,
-    window: e.context.window ?? 0,
+  if (e.context) {
+    state.ctx = {
+      pct: Math.round(Number(e.context.percent) || 0),
+      tokens: e.context.tokens ?? 0,
+      window: e.context.window ?? 0,
+    }
   }
   if (e.cost) state.cost = Number(e.cost.usd) || 0
   // The prompt cache: whether it is warm and when it goes cold
@@ -709,6 +723,8 @@ export function viewOf(st, now) {
 // ---------------------------------------------------------------- drawing
 
 function currentView(now) {
+  // The demo plays two passes and ends, so closing its pane never leaves it running
+  if (demoStart !== null && now - demoStart > 2 * DEMO_SECONDS * 1000) demoStart = null
   if (demoStart !== null) return demoState(((now - demoStart) / 1000) % DEMO_SECONDS)
   return viewOf(state, now)
 }
@@ -768,6 +784,8 @@ function startTimer($) {
       }
       const res = await $.ui.blit({ requestId: DECK_PANE, key: 'deck', source: frame.source })
       if (res && res.deny) {
+        // The pane is gone: nothing to paint, and a demo has nobody to play to
+        demoStart = null
         stopTimer()
         return
       }
@@ -817,9 +835,18 @@ export function emptyView(now) {
   return viewOf(st, now)
 }
 
+// Whether the scripted demo is still playing, for tests
+export function demoActive(now) {
+  currentView(now)
+  return demoStart !== null
+}
+
 export function resetDeck() {
   state = freshState()
   demoStart = null
+  // The last session's repaint timer has nothing to paint any more; a new event starts it again
+  stopTimer()
+  busy = false
 }
 
 const whoColor = (who) =>

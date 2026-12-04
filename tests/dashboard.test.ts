@@ -58,7 +58,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -324,9 +324,9 @@ test('a configuration file too large to read is reported, not counted as zero', 
 test('git: a branch with changes, a detached head, and not a repository', async () => {
   resetDeck()
   const run = (answers: Record<string, any>) => fake$({ process: { run: async (argv: string[]) => answers[argv.slice(1).join(' ')] ?? { exitCode: 1, stdout: '' } } })
-  await refreshGit(run({ 'branch --show-current': { exitCode: 0, stdout: 'main\n' }, 'status --porcelain': { exitCode: 0, stdout: ' M a.txt\n' } }), '/p')
+  await refreshGit(run({ 'branch --show-current': { exitCode: 0, stdout: 'main\n' }, '--no-optional-locks status --porcelain': { exitCode: 0, stdout: ' M a.txt\n' } }), '/p')
   expect(snapshot(1000)).toMatchObject({ branch: 'main', dirty: true })
-  await refreshGit(run({ 'branch --show-current': { exitCode: 0, stdout: '\n' }, 'rev-parse --short HEAD': { exitCode: 0, stdout: 'abc1234\n' }, 'status --porcelain': { exitCode: 0, stdout: '' } }), '/p')
+  await refreshGit(run({ 'branch --show-current': { exitCode: 0, stdout: '\n' }, 'rev-parse --short HEAD': { exitCode: 0, stdout: 'abc1234\n' }, '--no-optional-locks status --porcelain': { exitCode: 0, stdout: '' } }), '/p')
   expect(snapshot(1000)).toMatchObject({ branch: 'abc1234', dirty: false })
   await refreshGit(run({ 'branch --show-current': { exitCode: 128, stdout: '' } }), '/nowhere')
   expect(snapshot(1000)).toMatchObject({ branch: '', dirty: false })
@@ -984,4 +984,84 @@ test('the text version draws the trend as block characters, and respects the swi
   applyOptions({ show_trends: false })
   expect(/ctx [\u2581-\u2588]{6,}/.test(textRows(els, demoState(14), 14000).map(flat).join('\n'))).toBe(false)
   applyOptions({})
+})
+
+test('the demo plays two passes and ends, so a closed pane never leaves it running', async () => {
+  resetDeck()
+  const $ = fake$()
+  await startDemo($)
+  expect(demoActive(1000 + 30000)).toBe(true)
+  expect(demoActive(1000 + 2 * 34000 + 5000)).toBe(false)
+  // and a new demo can start again afterwards
+  await startDemo($)
+  expect(demoActive(1000 + 1000)).toBe(true)
+})
+
+test('a measure with no context still updates the limits, the cache and the cost', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onMeasure($, { rateLimits: [{ kind: 'five_hour', percentUsed: 33 }], cost: { usd: 2.5 }, promptCache: { isWarm: true, expiresAt: 61000, ttl: '5m' } })
+  const v = snapshot(1000)
+  expect(v.limits[0].pct).toBe(33)
+  expect(v.cost).toBe(2.5)
+  expect(v.cache.warm).toBe(true)
+})
+
+test('two parallel calls with no id are told apart, and one finishing takes only its own', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onToolStart($, { tool: 'Bash', command: 'sleep 1' })
+  await onToolStart($, { tool: 'Read', file_path: '/a.md' })
+  await onToolStart($, { tool: 'Bash', command: 'sleep 2' })
+  expect(snapshot(2000).tools.running).toHaveLength(3)
+  await onToolEnd($, { tool: 'Bash', command: 'sleep 1' }, { result: 'ok' })
+  const names = snapshot(2000).tools.running.map((t: any) => t.name).sort()
+  expect(names).toEqual(['Bash', 'Read'])
+})
+
+test('a turn that ends without a reason is called stopped, and does not stop the subagents', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onAgentSpawn($, { subagentType: 'general', description: 'x' }, { agentId: 'a1', model: 'claude-haiku-5-5' })
+  await onTurnComplete($, { durationMs: 100 })
+  const v = snapshot(2000)
+  expect(v.main.task).toBe('stopped')
+  expect(v.agents[0].status).toBe('running')
+  await onTurnComplete($, { reason: 'aborted', durationMs: 100 })
+  expect(snapshot(2000).agents[0].status).toBe('stopped')
+})
+
+test('a flag that takes a password is masked only for the tools that use it', async () => {
+  expect(redact('docker run -u 1000:1000 img')).toBe('docker run -u 1000:1000 img')
+  expect(redact('curl -u bob:pw123 https://x')).not.toContain('pw123')
+  expect(redact('mariadb -uroot -psecret123 db')).not.toContain('secret123')
+  expect(redact('mycli -h db -pS3cret')).not.toContain('S3cret')
+})
+
+test('a redirect that carries its own target does not swallow the next word', async () => {
+  expect(bashNotes('cp a.md 2>&1 b.md')).toEqual([['a.md', 'read'], ['b.md', 'write']])
+  expect(bashNotes('cp a.md b.md 2>&1')).toEqual([['a.md', 'read'], ['b.md', 'write']])
+  expect(bashNotes('cat a.md > b.md')).toEqual([['a.md', 'read'], ['b.md', 'write']])
+})
+
+test('a cd or git -C in the command says which folder a relative file is in', async () => {
+  expect(bashNotes('cd docs && cat guide.md')).toEqual([['guide.md', 'read', 'docs']])
+  expect(bashNotes('cd docs && cd sub && cat x.md')).toEqual([['x.md', 'read', 'docs/sub']])
+  expect(bashNotes('git -C repo add x.md')).toEqual([['x.md', 'read', 'repo']])
+  expect(bashNotes('cd /abs && cat x.md')).toEqual([['x.md', 'read', '/abs']])
+  expect(bashNotes('cd docs; cat /etc/a.md')).toEqual([['/etc/a.md', 'read']])
+  expect(bashNotes('cat a.md')).toEqual([['a.md', 'read']])
+})
+
+test('a file read after a cd is listed under the folder the command moved to', { options: { renderer: 'text' } }, async ($, on) => {
+  mock.clock(on)
+  on('session.start', () => ({ cwd: '/work' }))
+  on('command.register', () => ({ value: undefined }))
+  on('tool.call', () => ({ result: 'ok' }))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.tool.call({ tool: 'Bash', command: 'cd docs && cat guide.md' })
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  // /work/docs/guide.md, not /work/guide.md
+  expect(await ui.find({ type: 'Text', text: /docs\/guide\.md/ })).toBeDefined()
+  await ui.unmount()
 })

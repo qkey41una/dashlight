@@ -47,12 +47,19 @@ function normalizePath(path) {
   return '/' + out.join('/')
 }
 
-// The absolute path a touched file means: relative paths are from the session's folder
-function absPathOf(raw) {
-  let s = raw.replace(/^['"`]+|['"`,;:)]+$/g, '')
-  if (s.startsWith('~/')) s = homeDir + s.slice(1)
-  s = s.replace(/^\$\{?HOME\}?(?=\/)/, homeDir)
-  return normalizePath(s.startsWith('/') ? s : workDir + '/' + s)
+// ~ and $HOME at the start of a path
+function expandHome(path) {
+  const s = path.startsWith('~/') || path === '~' ? homeDir + path.slice(1) : path
+  return s.replace(/^\$\{?HOME\}?(?=\/|$)/, homeDir)
+}
+
+// The absolute path a touched file means. A relative path is from the session's folder, or from the
+// folder a `cd` (or `git -C`) in the same command moved to, which `dir` carries.
+function absPathOf(raw, dir) {
+  const s = expandHome(raw.replace(/^['"`]+|['"`,;:)]+$/g, ''))
+  if (s.startsWith('/')) return normalizePath(s)
+  const from = dir ? expandHome(dir) : workDir
+  return normalizePath((from.startsWith('/') ? from : workDir + '/' + from) + '/' + s)
 }
 
 // The markdown files an event touches, and whether it read or wrote them
@@ -63,7 +70,7 @@ function touched(e) {
     if (typeof e[key] === 'string' && e[key].toLowerCase().endsWith('.md')) out.push([e[key], kind])
   }
   if (e.tool === 'Bash' && typeof e.command === 'string') {
-    for (const [word, k] of bashNotes(e.command)) out.push([word, k])
+    for (const [word, k, dir] of bashNotes(e.command)) out.push([word, k, dir])
   }
   return out
 }
@@ -173,7 +180,7 @@ export function register(on, options) {
       // Runs when the tool throws too (result is undefined then), so a call never stays "running"
       try {
         if (result !== undefined && !isDenied(result) && result.isError !== true) {
-          for (const [raw, kind] of touched(e)) await onDoc($, absPathOf(raw), kind)
+          for (const [raw, kind, dir] of touched(e)) await onDoc($, absPathOf(raw, dir), kind)
         }
       } catch (err) {
         // Never let the display break a tool call
