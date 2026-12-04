@@ -106,7 +106,7 @@ claude --plugin-dir /path/to/dashlight
 - `hooks/` mod 本体：设置、绘制、PNG 编码器、实时状态、文字版。
 - `skills/dashboard-guide/` 向 Claude 解释这个仪表盘的 skill。
 - `tools/gen-font.py` 从 Maple Mono（SIL OFL）重新生成点阵字体数据。
-- `tests/` 用 `claude plugin test` 运行；`tools/smoke.sh` 在真实的 Claude Code 里加载一次插件。
+- `tests/` 用 `claude plugin test` 运行；`tools/smoke.sh` 在真实的 Claude Code 里加载一次插件。测试里包含六个固定场景的像素指纹，画面一变测试就会失败：先在 `/deck-demo` 里看过效果，再运行 `tools/golden.sh` 采集新指纹。
 
 ## 许可
 

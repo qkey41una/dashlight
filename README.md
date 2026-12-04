@@ -106,7 +106,7 @@ In `/config`, under the plugin's name. A change applies in a new session, or aft
 - `hooks/` the mod: settings, drawing, PNG encoder, live state, the text version.
 - `skills/dashboard-guide/` a skill that explains the dashboard to Claude.
 - `tools/gen-font.py` regenerates the bitmap font data from Maple Mono (SIL OFL).
-- `tests/` run with `claude plugin test`; `tools/smoke.sh` loads the plugin in a real Claude Code.
+- `tests/` run with `claude plugin test`; `tools/smoke.sh` loads the plugin in a real Claude Code. The tests include a pixel fingerprint of six fixed scenes, so a change to the picture fails them: look at the result in `/deck-demo`, then run `tools/golden.sh` to take the new fingerprints.
 
 ## License
 

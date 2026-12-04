@@ -58,7 +58,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -1393,4 +1393,55 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
   expect(text).toContain('compacted ×1')
   expect(() => drawDeckImage(demoState(20), 20000, 64, 60, {})).not.toThrow()
   expect(demoState(5).compact).toBe(null)
+})
+
+// ---------------------------------------------------------------------------------------------
+// Visual regression: a fingerprint of the pixels of each fixed scene. When a design change is meant,
+// run tools/golden.sh to take the new fingerprints, and look at the pictures before committing them.
+// A failure here means the picture changed, and says which scene; it does not say how.
+const GOLDEN: Record<string, string> = {
+  // GOLDEN-START
+  'dark-64x44-run': '3c65fa3b:640x968',
+  'dark-64x44-end': 'cde46bd8:640x902',
+  'light-64x40-run': 'ba9a773a:640x880',
+  'dark-50x26-narrow': '98dc226c:500x572',
+  'dark-64x40-empty': '63eaa679:640x638',
+  'solid-64x30-run': 'ae6d1b26:640x660',
+  // GOLDEN-END
+}
+
+function fingerprint(data: Uint8Array) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < data.length; i++) {
+    h ^= data[i]
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(16).padStart(8, '0')
+}
+
+const SCENES: Record<string, () => any> = {
+  'dark-64x44-run': () => (applyOptions({ theme: 'dark' }), drawDeckImage(demoState(14), 14000, 64, 44, {})),
+  'dark-64x44-end': () => (applyOptions({ theme: 'dark' }), drawDeckImage(demoState(30), 30000, 64, 44, {})),
+  'light-64x40-run': () => (applyOptions({ theme: 'light' }), drawDeckImage(demoState(20), 20000, 64, 40, {})),
+  'dark-50x26-narrow': () => (applyOptions({ theme: 'dark' }), drawDeckImage(demoState(14), 14000, 50, 26, {})),
+  'dark-64x40-empty': () => (applyOptions({ theme: 'dark' }), drawDeckImage(emptyView(14000), 14000, 64, 40, {})),
+  'solid-64x30-run': () => (applyOptions({ theme: 'dark', background: 'solid' }), drawDeckImage(demoState(14), 14000, 64, 30, {})),
+}
+
+test('visual regression: each fixed scene draws the same pixels as before', async () => {
+  const changed: string[] = []
+  for (const [name, draw] of Object.entries(SCENES)) {
+    const { img } = draw()
+    const print = fingerprint(img.data) + ':' + img.w + 'x' + img.h
+    if (GOLDEN[name] !== print) changed.push('GOLDEN ' + name + " '" + print + "'")
+  }
+  applyOptions({})
+  expect(changed).toEqual([])
+})
+
+test('the scenes are deterministic: drawing twice gives the same pixels', async () => {
+  for (const [name, draw] of Object.entries(SCENES)) {
+    expect(fingerprint(draw().img.data), name).toBe(fingerprint(draw().img.data))
+  }
+  applyOptions({})
 })
