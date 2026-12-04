@@ -1,6 +1,6 @@
 {
   "name": "dashlight",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "dashlight: a live dashboard for Claude Code. Model, context, plan limits, tools, todos, agents and the markdown files Claude reads, in one panel",
   "license": "MIT",
   "author": {
@@ -46,6 +46,14 @@
       "default": 10,
       "min": 1,
       "max": 30
+    },
+    "pane_columns": {
+      "type": "number",
+      "title": "Side pane width",
+      "description": "How many columns wide the dashboard asks the side pane to be (40 to 120). Claude Code may give less, and a width you drag it to wins",
+      "default": 64,
+      "min": 40,
+      "max": 120
     },
     "show_banner": {
       "type": "boolean",

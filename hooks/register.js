@@ -132,7 +132,7 @@ export function register(on, options) {
   on('command.run', { command: 'deck' }, async ($) => {
     stopDemo($)
     $.clock.after(20, () => loadEnv($).catch(() => {}))
-    await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: 100, ...paneOptions() })
+    await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: settings.paneColumns, ...paneOptions() })
     return {}
   })
 
@@ -143,7 +143,7 @@ export function register(on, options) {
   })
 
   on('command.run', { command: 'deck-demo' }, async ($) => {
-    await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: 100, ...paneOptions() })
+    await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: settings.paneColumns, ...paneOptions() })
     await startDemo($)
     return {}
   })

@@ -653,7 +653,8 @@ function promptLine(Box, Text, v) {
 
 export async function paneTree($, e) {
   const { Box, Text, Image } = $.ui.resolve(e)
-  const cols = Math.max(40, Math.min(200, e.props.bodyColumns))
+  // Two columns narrower than the pane body, so the right edge is never clipped
+  const cols = Math.max(40, Math.min(200, e.props.bodyColumns - 2))
   const bodyRows = Math.max(6, e.props.scroll.bodyRows)
   const now = await $.clock.now()
   const v = currentView(now)

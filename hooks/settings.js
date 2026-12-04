@@ -71,6 +71,7 @@ export const settings = {
   renderer: 'auto', // auto, image or text
   detected: 'image', // what auto resolved to for this terminal
   fps: 10,
+  paneColumns: 64, // how wide the dashboard asks the side pane to be
   features: { banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
 }
 
@@ -94,7 +95,9 @@ export function applyOptions(options, claudeTheme) {
   settings.background = o.background === 'solid' ? 'solid' : 'transparent'
   settings.panelAlpha = settings.background === 'solid' ? 1 : 0.55
   settings.renderer = o.renderer === 'image' || o.renderer === 'text' ? o.renderer : 'auto'
-  if (typeof o.fps === 'number') settings.fps = Math.max(1, Math.min(30, o.fps))
+  // Anything not given goes back to its default, so applying options twice gives the same result
+  settings.fps = typeof o.fps === 'number' ? Math.max(1, Math.min(30, o.fps)) : 10
+  settings.paneColumns = typeof o.pane_columns === 'number' ? Math.max(40, Math.min(120, Math.round(o.pane_columns))) : 64
 
   Object.assign(COLORS, PALETTES[settings.theme])
   for (const [option, slot] of Object.entries(COLOR_OPTIONS)) {

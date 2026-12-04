@@ -28,7 +28,7 @@ It cannot show a session name, because Claude Code does not pass one to mods. Th
 
 Options are under the plugin's name in `/config`:
 
-- `theme` (auto, dark, light), `background` (transparent, solid), `renderer` (auto, image, text), `fps`.
+- `theme` (auto, dark, light), `background` (transparent, solid), `renderer` (auto, image, text), `fps`, `pane_columns` (how wide the side pane asks to be, default 64; drag the pane edge to change it for one session).
 - One switch per part: banner, limits, config counts, tools, todos, git, advisor, agents, docs, log.
 - Six colour overrides, each a six digit hex such as `#d97757`. A value that is not six hex digits is ignored.
 

@@ -44,7 +44,7 @@ In `/config`, under the plugin's name:
 
 - `theme`: auto (follows Claude Code), dark or light. `background`: transparent or solid.
 - `renderer`: auto, image or text. A picture needs a terminal that draws images (Ghostty, kitty, WezTerm); anywhere else, and under tmux or ssh, `auto` uses a text version.
-- `fps`: how often the picture redraws while something is working.
+- `fps`: how often the picture redraws while something is working. `pane_columns`: how wide the side pane asks to be (default 64).
 - One switch for each part: banner, limits, config counts, tools, todos, git, advisor, agents, docs, log.
 - Six colour overrides, each a six digit hex such as `#d97757`.
 

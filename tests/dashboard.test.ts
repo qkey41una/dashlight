@@ -562,3 +562,23 @@ test('the session starts even when the display set-up fails', async ($, on) => {
   const result = await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
   expect(result.cwd).toBe('/work')
 })
+
+test('the pane width is a setting, kept between 40 and 120, and the dashboard asks for it', async ($, on) => {
+  applyOptions({ pane_columns: 200 })
+  expect(settings.paneColumns).toBe(120)
+  applyOptions({ pane_columns: 10 })
+  expect(settings.paneColumns).toBe(40)
+  applyOptions({})
+  expect(settings.paneColumns).toBe(64)
+  expect(settings.fps).toBe(10)
+  applyOptions({ pane_columns: 72 })
+  const seen: any[] = []
+  on('command.register', () => ({ value: undefined }))
+  on('ui.open', ($: any, e: any) => {
+    seen.push(e)
+    return { value: { isPlaced: true } }
+  })
+  await $.command.run({ command: 'deck', args: '' })
+  expect(seen[0].columns).toBe(72)
+  applyOptions({})
+})
