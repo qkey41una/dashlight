@@ -1,0 +1,47 @@
+# dashlight
+
+A live dashboard for Claude Code, in a pane. It puts the numbers claude-hud shows, and the agents, tools and files behind them, in one panel drawn as a real picture: thin rounded cards with a soft glow, round dots that travel along dashed links, and a transparent background so your terminal shows through.
+
+It only watches. Every hook lets the event through first and records it after; a failure in the display is swallowed, so it cannot change what a tool, turn or agent does.
+
+## Use
+
+Start Claude Code with the plugin loaded:
+
+```
+claude --plugin-dir /path/to/this-folder
+```
+
+- `/deck` opens the dashboard beside or above the prompt.
+- `/deck-full` uses the whole window.
+- `/deck-demo` plays a 34 second scripted run (marked DEMO) so you can see it move.
+
+## What it shows
+
+- Model and version, effort, project, git branch (with `*` when there are changes), session time, cost. A model switch is shown for 40 seconds and logged.
+- Context, and every plan limit the session reports (5 hour, 7 day) with the time until it resets. With no limits reported it says so instead of showing 0%.
+- Counts of CLAUDE.md files, rules, MCP servers and hooks, counted from the same files and by the same rules as claude-hud.
+- Tool tallies for the main loop (`Bash ×17`, failures apart), the tool running now, and todo progress.
+- The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
+- The advisor, the main session and each subagent as cards, with dots travelling along the links.
+
+Not shown: a session name, because Claude Code does not pass one to mods. The advisor's replies are encrypted, so only the count and timing show.
+
+## Settings
+
+In `/config`, under the plugin's name:
+
+- `theme`: auto (follows Claude Code), dark or light. `background`: transparent or solid.
+- `renderer`: auto, image or text. A picture needs a terminal that draws images (Ghostty, kitty, WezTerm); anywhere else, and under tmux or ssh, `auto` uses a text version.
+- `fps`: how often the picture redraws while something is working.
+- One switch for each part: banner, limits, config counts, tools, todos, git, advisor, agents, docs, log.
+- Six colour overrides, each a six digit hex such as `#d97757`.
+
+A change applies in a new session, or after `/reload-plugins`.
+
+## Files
+
+- `hooks/` the mod: settings, drawing, PNG encoder, live state, the text version.
+- `skills/dashboard-guide/` a skill that explains the dashboard to Claude.
+- `tools/gen-font.py` regenerates the bitmap font data from Maple Mono (SIL OFL).
+- `tests/` run with `claude plugin test`; `tools/smoke.sh` loads the plugin in a real Claude Code.
