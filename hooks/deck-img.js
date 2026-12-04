@@ -331,7 +331,7 @@ export function turnPieces(r, changes) {
 }
 
 // Each row is { p: priority (0 always kept), h: height in rows, draw(img, x, y, w) }
-function hudRows(view, now) {
+function hudRows(view, now, dense) {
   const rows = []
   const limits = view.limits || []
   // The trend lines sit on the bars themselves, so they never cost a row of their own
@@ -470,7 +470,7 @@ function hudRows(view, now) {
     rows.push({
       g: 'activity',
       p: 1,
-      h: 2, // two rows whether there are two pills or twenty
+      h: dense ? 1 : 2, // two rows (one in a short pane) whether there are two pills or twenty
       draw(img, x, y, w) {
         if (items.length === 0) {
           text(img, 'tools', x, y, C.dim)
@@ -486,7 +486,7 @@ function hudRows(view, now) {
           }
           const color = it.kind === 'fail' ? C.red : C.green
           return pill(im, cx, cy, it.text, { color, fill: color, fillAlpha: it.kind === 'fail' ? 0.16 : 0.11, strokeAlpha: 0, textColor: it.kind === 'fail' ? C.red : C.soft })
-        }, 2)
+        }, dense ? 1 : 2)
       },
     })
   }
@@ -526,8 +526,93 @@ function hudRows(view, now) {
     })
   }
 
+  // In a short pane: what the todo list, the permission checks, the changed files and git say, folded into two lines.
+  if (dense) {
+    if (settings.features.files) {
+      rows.push({
+        id: 'changes-line',
+        g: 'activity',
+        p: 1,
+        h: 1,
+        draw(img, x, y, w) {
+          text(img, 'changes', x, y, C.dim)
+          const c = view.changes
+          const bx = x + 8 * CW
+          if (!c) {
+            text(img, 'no edits yet', bx, y, C.dim)
+            return
+          }
+          const a = '+' + c.added
+          const r = ' -' + c.removed
+          const files = '  ' + c.files + (c.files === 1 ? ' file' : ' files')
+          text(img, a, bx, y, C.green, 1, true)
+          text(img, r, bx + textWidth(a), y, C.red, 1, true)
+          text(img, files, bx + textWidth(a + r), y, C.soft)
+          // the file touched last, with its own lines, at the right if there is room
+          const f = (view.files || []).slice(-1)[0]
+          if (f) {
+            const name = f.path.split('/').pop()
+            const nums = ' +' + f.added + ' -' + f.removed
+            const room = x + w - (bx + textWidth(a + r + files)) - 2 * CW
+            if (room > 12 * CW) {
+              const label = fit(name, room - textWidth(nums))
+              const lx = x + w - textWidth(label + nums)
+              text(img, label, lx, y, C.text)
+              text(img, ' +' + f.added, lx + textWidth(label), y, C.green)
+              text(img, ' -' + f.removed, lx + textWidth(label + ' +' + f.added), y, C.red)
+            }
+          }
+        },
+      })
+    }
+    if (settings.features.git || settings.features.gate || settings.features.todos) {
+      rows.push({
+        id: 'status-line',
+        g: 'activity',
+        p: 1,
+        h: 1,
+        draw(img, x, y, w) {
+          let cx = x
+          const put = (t, color, bold) => {
+            if (cx + textWidth(t) > x + w) return false
+            text(img, t, cx, y, color, 1, bold === true)
+            cx += textWidth(t)
+            return true
+          }
+          if (settings.features.git) {
+            if (view.branch) {
+              put(view.branch + (view.dirty ? '*' : ''), C.text, true)
+              const g = view.git
+              if (g) {
+                if (g.files) put(' ' + g.files + (g.files === 1 ? ' file' : ' files'), C.soft)
+                if (g.ahead) put(' ahead ' + g.ahead, C.green)
+                if (g.behind) put(' behind ' + g.behind, C.amber)
+              }
+            } else put('no git repository', C.dim)
+          }
+          // the permission checks as counts, each with its own shape
+          if (settings.features.gate && view.gate) {
+            cx += 2 * CW
+            for (const k of ['allowed', 'approved', 'pending', 'denied']) {
+              const n = view.gate.counts[k]
+              if (!n || cx + 14 + textWidth(String(n)) > x + w) continue
+              gateShape(img, k, cx, y + 5, 9, 12, 1)
+              cx += 14
+              put(String(n) + ' ', C.soft)
+            }
+          }
+          if (settings.features.todos && view.todos && view.todos.total > 0) {
+            cx += CW
+            put('todo ', C.dim)
+            put(view.todos.done + '/' + view.todos.total, C.text, true)
+          }
+        },
+      })
+    }
+  }
+
   // Todos: the task in progress, and how far through the list
-  if (settings.features.todos) {
+  if (!dense && settings.features.todos) {
     rows.push({
       g: 'activity',
       p: 2,
@@ -548,7 +633,7 @@ function hudRows(view, now) {
   }
   // Permission checks, one small cell each: green allowed by a rule, blue asked and approved, amber
   // waiting for an answer, red denied. Cells from a subagent are fainter.
-  if (settings.features.gate) {
+  if (!dense && settings.features.gate) {
     rows.push({
       g: 'activity',
       p: 2,
@@ -583,7 +668,7 @@ function hudRows(view, now) {
 
   // The files Claude changed, and the repository's own state. Always these five rows (a title, the git line
   // and three files), with a dim note where there is nothing yet.
-  if (settings.features.files) {
+  if (!dense && settings.features.files) {
     rows.push({
       g: 'changes',
       // every row of this card is the lowest priority, so in a short pane the whole card goes at once: a
@@ -713,9 +798,9 @@ const CARD_PAD = INSET_Y // above the first row and below the last
 
 // Which rows of the groups asked for fit in `budget` text rows, lowest priority dropped first, as
 // [{ group, rows }]. A card costs its rows, a little padding, and the gap to the next.
-export function hudPlan(view, now, w, groups, budget) {
+export function hudPlan(view, now, w, groups, budget, dense) {
   const inner = w - 2 * INSET_X
-  const all = hudRows(view, now).map((r) => ({ ...r, h: r.measure ? r.measure(inner) : r.h }))
+  const all = hudRows(view, now, dense).map((r) => ({ ...r, h: r.measure ? r.measure(inner) : r.h }))
   const plan = groups.map((g) => ({ group: g, rows: all.filter((r) => r.g === g) })).filter((c) => c.rows.length > 0)
   // a card with no rows left costs nothing
   const cost = () => plan.reduce((s, c) => s + (c.rows.length ? c.rows.reduce((t, r) => t + r.h, 0) + 2 : 0), 0)
@@ -1001,7 +1086,11 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   // Four cards at the top, with air between them. In a short pane (under 36 rows) the HUD keeps the share it
   // always had, so the docs card is not squeezed out; a taller pane gives the changes card room as well.
   // When the pane is short, setup goes first
-  const plan = hudPlan(view, now, W - 2 * PAD, ['usage', 'activity', 'changes', 'setup'], wide ? 22 : Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58))))
+  // Under 44 rows the todo, the permission checks, the changed files and git do not fit as rows of their own. They are
+  // not dropped: they are folded into two lines (and the tools into one), so that every one of them has a place in
+  // any pane a person is likely to have.
+  const dense = rows < 44
+  const plan = hudPlan(view, now, W - 2 * PAD, ['usage', 'activity', 'changes', 'setup'], wide ? 22 : Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58))), dense)
   // Positions from here on are in pixels with a fixed gap, not rounded to text rows: every card is
   // the same distance from the one above
   const cardsTop = y * CH + 6

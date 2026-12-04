@@ -1405,10 +1405,10 @@ const GOLDEN: Record<string, string> = {
   // GOLDEN-START
   'dark-64x44-run': 'b2fd7131:640x946',
   'dark-64x44-end': 'c9c04422:640x946',
-  'light-64x40-run': '6526ce95:640x880',
-  'dark-50x26-narrow': 'b3899404:500x572',
-  'dark-64x40-empty': '8f9f6fd9:640x880',
-  'solid-64x30-run': '7f74dc6c:640x660',
+  'light-64x40-run': '52ad0fd2:640x880',
+  'dark-50x26-narrow': '9c182aa4:500x572',
+  'dark-64x40-empty': '04593329:640x880',
+  'solid-64x30-run': 'da7bc195:640x660',
   // GOLDEN-END
 }
 
@@ -2133,4 +2133,41 @@ test('review fixes: a short pane uses the single column rather than cropping the
   const withoutCost = drawDeckImage(demoState(22), 22000, 30, 40, {}).img
   expect(withCost.w).toBe(withoutCost.w)
   applyOptions({})
+})
+
+test('in a short pane nothing is dropped: the todo, the permission checks, the changes and git are folded into two lines', async () => {
+  applyOptions({})
+  const v = demoState(22)
+  const ids = (budget: number, dense: boolean) => {
+    const plan = hudPlan(v, 22000, 468, ['usage', 'activity', 'changes', 'setup'], budget, dense)
+    return plan.flatMap((c: any) => c.rows.map((r: any) => r.id).filter(Boolean))
+  }
+  // the budgets of 30 to 43 rows (what a side pane usually is): the changes line is there, and at 30 rows and up the status line too
+  for (const rows of [28, 30, 32, 34, 36, 40, 43]) {
+    const budget = Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58)))
+    expect(ids(budget, true), rows + ' rows').toContain('changes-line')
+    if (rows >= 30) expect(ids(budget, true), rows + ' rows').toContain('status-line')
+  }
+  // a tall pane uses the full cards instead, and has no folded lines
+  expect(ids(25, false)).toEqual([])
+  // with the folded lines the tools take one row, not two
+  const dense = hudPlan(v, 22000, 468, ['usage', 'activity'], 40, true).find((c: any) => c.group === 'activity')!
+  const tall = hudPlan(v, 22000, 468, ['usage', 'activity'], 40, false).find((c: any) => c.group === 'activity')!
+  expect(dense.rows.find((r: any) => r.p === 1 && r.h === 1 && !r.id && r.draw).h).toBe(1)
+  expect(tall.rows.find((r: any) => r.h === 2).h).toBe(2)
+})
+
+test('the folded lines are drawn, follow their switches, and do not change the picture\'s size through the demo', async () => {
+  applyOptions({ theme: 'dark' })
+  const sizes = new Set<string>()
+  for (const t of [0.5, 7, 12, 16, 22, 30]) {
+    const { img } = drawDeckImage(demoState(t), t * 1000, 64, 34, {})
+    sizes.add(img.w + 'x' + img.h)
+  }
+  expect([...sizes]).toHaveLength(1)
+  const on = drawDeckImage(demoState(22), 22000, 64, 34, {}).img.data
+  applyOptions({ theme: 'dark', show_files: false, show_gate: false, show_todos: false, show_git: false })
+  const off = drawDeckImage(demoState(22), 22000, 64, 34, {}).img.data
+  applyOptions({})
+  expect(sameBytes(on, off)).toBe(false)
 })
