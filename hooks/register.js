@@ -23,6 +23,7 @@ import {
   onDoc,
   setSession,
   setEnv,
+  resetDeck,
   refreshGit,
   layoutInfo,
   refreshTitle,
@@ -84,6 +85,8 @@ export function register(on, options) {
   on('session.start', async ($, e, next) => {
     // Set-up is for the display only: whatever goes wrong here, the session still starts
     try {
+      // A fresh session (a start, /clear, a resume) must not show the last one's tools, todos and name
+      resetDeck()
       // Each command is registered on its own, so one that is refused cannot stop the others
       const commands = [
         { name: 'deck', description: 'Open the live agent dashboard' },

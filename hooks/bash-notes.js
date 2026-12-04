@@ -71,21 +71,32 @@ function withoutRedirects(args) {
   return out
 }
 
-export function bashNotes(command) {
+// A heredoc's body is text, not commands: keep the line that opens it (it may redirect to a file)
+function stripHeredocs(command) {
+  return command.replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, (m) => m.slice(0, m.indexOf('\n')))
+}
+
+export function bashNotes(commandText) {
   const out = []
+  const command = stripHeredocs(commandText)
   for (const seg of segments(command)) {
     const { cmd, args } = commandWord(seg)
     // Text that is only being printed or recorded is not a file: a commit message, an echo
-    let scan = seg.replace(/(?:^|\s)(?:-m|--message)(?:\s+|=)(["'])(?:(?!\1)[^\\]|\\.)*\1/g, ' ')
+    // (a message flag, alone as -m or combined as -am, or --message, --body, --title)
+    let scan = seg.replace(/(?:^|\s)(?:-[A-Za-z]*m|--message|--body|--title|--notes|--description)(?:\s+|=)(["'])(?:(?!\1)[^\\]|\\.)*\1/g, ' ')
     if (cmd === 'echo' || cmd === 'printf') scan = scan.replace(/(["'])(?:(?!\1)[^\\]|\\.)*\1/g, (m, q, off) => (/>>?\s*$/.test(scan.slice(0, off)) ? m : ' '))
-    // A glob such as *.md names no one file
     // A quoted path may hold spaces: take it whole, then look for the plain words in what is left
     const quoted = []
     scan = scan.replace(/(["'])([^"']*?\.md)\1/gi, (m, q, path) => {
       quoted.push(path)
       return ' '
     })
-    const words = [...quoted, ...(scan.match(/[^\s'"`;|&()<>=]+\.md(?![A-Za-z0-9_.-])/gi) || [])].filter((w) => !/[*?[\]{}]/.test(w))
+    // A glob such as *.md or {a,b}.md names no one file; ${HOME} is a variable, not a glob
+    const isGlob = (w) => {
+      const bare = w.replace(/\$\{[^}]*\}/g, '')
+      return /[*?[\]]/.test(bare) || /\{[^}]*,[^}]*\}/.test(bare)
+    }
+    const words = [...quoted, ...(scan.match(/[^\s'"`;|&()<>=]+\.md(?![A-Za-z0-9_.-])/gi) || [])].filter((w) => !isGlob(w))
     if (words.length === 0) continue
     // rm takes the file away: nothing was read or saved, so it lights nothing
     if (cmd === 'rm') continue

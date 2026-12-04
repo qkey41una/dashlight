@@ -61,7 +61,8 @@ async function countRules($, dir, state, depth) {
 
 export async function scanEnv($, home, cwd, configDir) {
   const userSettings = await readJson($, configDir + '/settings.json')
-  const claudeJson = await readJson($, home + '/.claude.json')
+  // Claude Code keeps its global state in ~/.claude.json, or inside the config folder when that is moved
+  const claudeJson = await readJson($, configDir === home + '/.claude' ? home + '/.claude.json' : configDir + '/.claude.json')
   const userMcp = new Set([...keysOf(userSettings.value && userSettings.value.mcpServers), ...keysOf(claudeJson.value && claudeJson.value.mcpServers)])
   for (const name of stringsOf(claudeJson.value && claudeJson.value.disabledMcpServers)) userMcp.delete(name)
 

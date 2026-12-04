@@ -58,7 +58,8 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, refreshTitle, setSession } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession } from '../hooks/deck-live.js'
+import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
 import { drawDeckImage, pickAgents, layoutPills } from '../hooks/deck-img.js'
@@ -664,4 +665,71 @@ test('the text version shows the session name first, and can switch it off', asy
   applyOptions({ show_session_name: false })
   expect(textRows(els, v, 14000).map(flat).join('\n')).not.toContain('ascii-sharks')
   applyOptions({})
+})
+
+test('a name set with --name early in a long transcript beats a generated title near the end', async () => {
+  resetDeck()
+  const big = 3 * 1048576
+  const custom = JSON.stringify({ type: 'custom-title', customTitle: '我的会话' }) + '\n'
+  const generated = JSON.stringify({ type: 'ai-title', aiTitle: 'generated near the end' }) + '\n'
+  const $ = fake$({
+    session: { info: async () => ({ transcriptPath: '/t.jsonl' }), usage: async () => ({ startedAt: 1 }) },
+    fs: { stat: async () => ({ size: big }), read: async (_p: string, o: any) => (o.offset === 0 ? custom : generated) },
+  })
+  await refreshTitle($)
+  expect(snapshot(5000).sessionName).toBe('我的会话')
+  expect(findTitleKind(generated)).toEqual({ name: 'generated near the end', custom: false })
+})
+
+test('${HOME} paths count, text in commit messages, flags and heredocs does not', async () => {
+  expect(bashNotes('cat ${HOME}/v/index.md')).toEqual([['${HOME}/v/index.md', 'read']])
+  expect(bashNotes('git commit -am "fix README.md"')).toEqual([])
+  expect(bashNotes('gh pr create --body "see notes.md"')).toEqual([])
+  expect(bashNotes('cat > x.sh <<EOF\nsee docs/guide.md\nEOF')).toEqual([])
+  expect(bashNotes('cat > out.md <<EOF\nhello\nEOF')).toEqual([['out.md', 'write']])
+  expect(bashNotes('ls {a,b}.md')).toEqual([])
+})
+
+test('a moved Claude config folder has its own global state file for MCP servers', async () => {
+  const files: Record<string, string> = {
+    '/h/.claude.json': JSON.stringify({ mcpServers: { default1: {}, default2: {} } }),
+    '/cfg/.claude.json': JSON.stringify({ mcpServers: { work: {} } }),
+  }
+  const $: any = {
+    fs: {
+      read: async (p: string) => {
+        if (files[p] === undefined) throw new Error('missing')
+        return files[p]
+      },
+      exists: async (p: string) => files[p] !== undefined,
+      list: async () => {
+        throw new Error('missing')
+      },
+    },
+  }
+  expect((await scanEnv($, '/h', '', '/cfg')).mcp).toBe(1)
+  expect((await scanEnv($, '/h', '', '/h/.claude')).mcp).toBe(2)
+})
+
+test('base64 works without the newer built-ins', async () => {
+  const enc = (s: string) => new TextEncoder().encode(s)
+  expect(toBase64Manual(enc('Man'))).toBe('TWFu')
+  expect(toBase64Manual(enc('Ma'))).toBe('TWE=')
+  expect(toBase64Manual(enc('M'))).toBe('TQ==')
+  expect(new TextDecoder().decode(fromBase64Manual('TWFu'))).toBe('Man')
+  expect(new TextDecoder().decode(fromBase64Manual('TWE='))).toBe('Ma')
+  const bytes = new Uint8Array(300).map((_, i) => (i * 7) & 255)
+  expect(Array.from(fromBase64Manual(toBase64Manual(bytes)))).toEqual(Array.from(bytes))
+  expect(Array.from(fromBase64(toBase64(bytes)))).toEqual(Array.from(bytes))
+})
+
+test('a short pane keeps the main card whole, and an unknown effort lights nothing', async () => {
+  applyOptions({})
+  const v: any = demoState(14)
+  v.effort = ''
+  for (const rows of [15, 17, 19, 22]) {
+    const { img, rows: used } = drawDeckImage(v, 14000, 50, rows, {})
+    expect(used).toBeLessThanOrEqual(rows)
+    expect(img.h).toBe(used * CH)
+  }
 })

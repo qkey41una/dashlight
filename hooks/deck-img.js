@@ -329,7 +329,7 @@ function header(img, view, w) {
 // ------------------------------------------------------------------ cards
 
 function effortLevel(effort) {
-  return { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 }[effort] || 3
+  return { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 }[effort] || 0
 }
 
 function mainCard(img, x, y, w, h, view, now) {
@@ -564,8 +564,10 @@ function stackGraph(img, view, now, cols, rows, y0) {
   let y = y0 * CH
   const linkH = Math.round(1.6 * CH)
 
-  // advisor (folded unless it is consulting and there is room), then the main session
-  if (f.advisor) {
+  // advisor (folded unless it is consulting and there is room), then the main session. In a short pane
+  // the advisor is the first thing to go, so the main card is never cut in half.
+  const advRoom = y + advisorHeight(view, true, rows < 34) + linkH + 4 * CH <= spaceRows
+  if (f.advisor && advRoom) {
     const advH = advisorHeight(view, true, rows < 34)
     const advActive = view.advisor.status === 'consulting'
     advisorCard(img, left, y, wCard, advH, view, now, true, rows < 34)

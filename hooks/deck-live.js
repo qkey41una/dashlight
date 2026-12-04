@@ -7,6 +7,7 @@ import { COLORS, settings, hex } from './settings.js'
 import { demoState, DEMO_SECONDS } from './deck-demo.js'
 import { encodePng } from './png.js'
 import { CW } from './px.js'
+import { toBase64 } from './b64.js'
 
 export const DECK_PANE = 'deck'
 const MAX_LOG = 40
@@ -238,7 +239,8 @@ export async function refreshGit($, cwd) {
 
 // The session's name, as Claude Code keeps it in the transcript: a name set with /rename or --name
 // ("custom-title") beats the title it generated ("ai-title"). Newest entry of each kind wins.
-export function findTitle(text) {
+// Returns { name, custom }: `custom` says which kind the name is.
+export function findTitleKind(text) {
   let generated = ''
   const lines = String(text).split('\n')
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -247,17 +249,22 @@ export function findTitle(text) {
     if (!isCustom && !(generated === '' && line.includes('"type":"ai-title"'))) continue
     try {
       const o = JSON.parse(line)
-      if (isCustom && typeof o.customTitle === 'string' && o.customTitle.trim() !== '') return clean(o.customTitle, 80)
+      if (isCustom && typeof o.customTitle === 'string' && o.customTitle.trim() !== '') return { name: clean(o.customTitle, 80), custom: true }
       if (!isCustom && typeof o.aiTitle === 'string' && o.aiTitle.trim() !== '') generated = clean(o.aiTitle, 80)
     } catch (err) {
       // a line cut in half at the edge of what was read
     }
   }
-  return generated
+  return { name: generated, custom: false }
 }
 
-// Read the title from the end of the transcript, then from its start (the generated title is
-// written early, and repeated). A long transcript is never read whole.
+export function findTitle(text) {
+  return findTitleKind(text).name
+}
+
+// Read the title from the end of the transcript, then from its start. The generated title is
+// written early and repeated, but a name set with --name or /rename may lie outside the last chunk,
+// so a title that is not a custom one never ends the search. A long transcript is never read whole.
 export async function refreshTitle($) {
   try {
     const info = await $.session.info()
@@ -265,10 +272,13 @@ export async function refreshTitle($) {
     if (!path) return
     const size = (await $.fs.stat(path)).size
     const CHUNK = 1048576
-    let name = findTitle(await $.fs.read(path, { offset: Math.max(0, size - CHUNK), length: Math.min(size, CHUNK) }))
-    if (name === '' && size > CHUNK) name = findTitle(await $.fs.read(path, { offset: 0, length: CHUNK }))
-    if (name !== '' && name !== state.sessionName) {
-      state.sessionName = name
+    let found = findTitleKind(await $.fs.read(path, { offset: Math.max(0, size - CHUNK), length: Math.min(size, CHUNK) }))
+    if (!found.custom && size > CHUNK) {
+      const head = findTitleKind(await $.fs.read(path, { offset: 0, length: CHUNK }))
+      if (head.custom || found.name === '') found = head
+    }
+    if (found.name !== '' && found.name !== state.sessionName) {
+      state.sessionName = found.name
       await touch($)
     }
   } catch (err) {
@@ -591,7 +601,7 @@ function stopTimer() {
 function frameSource(v, now, cols, avail) {
   const { img, rows } = drawDeckImage(v, now, cols, avail)
   const png = encodePng(img.data, img.w, img.h)
-  return { source: { png: png.toBase64() }, rows, columns: Math.round(img.w / CW) }
+  return { source: { png: toBase64(png) }, rows, columns: Math.round(img.w / CW) }
 }
 
 function startTimer($) {
@@ -627,6 +637,9 @@ function startTimer($) {
         return
       }
       if (!needsAnimation(v, now)) stopTimer()
+    } catch (err) {
+      // A display failure never reaches the session: stop repainting rather than fail every tick
+      stopTimer()
     } finally {
       busy = false
     }

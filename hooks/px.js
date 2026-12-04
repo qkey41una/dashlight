@@ -3,6 +3,7 @@
 import { FONTLG_W, FONTLG_H, FONTLG_B64 } from './font-lg.js'
 import { FONTLGB_B64 } from './font-lg-bold.js'
 import { COLORS as PALETTE } from './settings.js'
+import { fromBase64 } from './b64.js'
 
 export const CW = FONTLG_W // pixels per terminal column
 export const CH = FONTLG_H // pixels per terminal row
@@ -224,8 +225,8 @@ export function text(img, str, x0, y0, color, alpha, isBold) {
   const x = Math.round(x0)
   const y = Math.round(y0)
   if (regular === null) {
-    regular = Uint8Array.fromBase64(FONTLG_B64)
-    bold = Uint8Array.fromBase64(FONTLGB_B64)
+    regular = fromBase64(FONTLG_B64)
+    bold = fromBase64(FONTLGB_B64)
   }
   const data = isBold ? bold : regular
   const a0 = alpha === undefined ? 1 : alpha
