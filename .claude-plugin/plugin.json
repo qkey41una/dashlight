@@ -1,6 +1,6 @@
 {
   "name": "dashlight",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "dashlight: a live dashboard for Claude Code. Model, context, plan limits, tools, todos, agents and the markdown files Claude reads, in one panel",
   "license": "MIT",
   "author": {
@@ -138,6 +138,24 @@
       "type": "boolean",
       "title": "Show the permission mode",
       "description": "auto, accept edits, plan, bypass or dont ask, in the header and the band; nothing for the ordinary mode",
+      "default": true
+    },
+    "show_attention": {
+      "type": "boolean",
+      "title": "Show when Claude is waiting for you",
+      "description": "The main card turns amber and says what it waits on (a permission, your answer, a dialog), the band starts with it, and a message shows once",
+      "default": true
+    },
+    "show_agent_usage": {
+      "type": "boolean",
+      "title": "Show subagent cost and context",
+      "description": "On each subagent card: its cost estimate and how much of its context window it has used",
+      "default": true
+    },
+    "show_files": {
+      "type": "boolean",
+      "title": "Show the changes card",
+      "description": "The files Claude changed, with lines added and removed, and the git state: modified files, ahead and behind",
       "default": true
     },
     "show_changes": {

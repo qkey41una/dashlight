@@ -581,6 +581,76 @@ function hudRows(view, now) {
     })
   }
 
+  // The files Claude changed, and the repository's own state. Always these five rows (a title, the git line
+  // and three files), with a dim note where there is nothing yet.
+  if (settings.features.files) {
+    rows.push({
+      g: 'changes',
+      // every row of this card is the lowest priority, so in a short pane the whole card goes at once: a
+      // card with only its title left says nothing and takes the room the docs card needs
+      p: 2,
+      h: 1,
+      draw(img, x, y, w) {
+        text(img, 'changes', x, y, C.dim)
+        const c = view.changes
+        if (!c) {
+          text(img, 'no edits yet', x + 8 * CW, y, C.dim)
+          return
+        }
+        const files = c.files + (c.files === 1 ? ' file' : ' files')
+        text(img, files, x + w - textWidth(files), y, C.soft)
+        const nums = '+' + c.added + ' -' + c.removed
+        let nx = x + w - textWidth(files) - 2 * CW - textWidth(nums)
+        text(img, '+' + c.added, nx, y, C.green, 1, true)
+        text(img, ' -' + c.removed, nx + textWidth('+' + c.added), y, C.red, 1, true)
+      },
+    })
+    rows.push({
+      g: 'changes',
+      p: 2,
+      h: 1,
+      draw(img, x, y, w) {
+        text(img, 'git', x, y, C.dim)
+        const gx = x + 8 * CW
+        if (!view.branch) {
+          text(img, 'no git repository here', gx, y, C.dim)
+          return
+        }
+        const g = view.git
+        const pieces = [[view.branch, C.text, true]]
+        if (g) {
+          pieces.push([g.files === 0 ? '  clean' : '  ' + g.files + (g.files === 1 ? ' file changed' : ' files changed'), g.files === 0 ? C.dim : C.soft])
+          if (g.ahead) pieces.push(['  ahead ' + g.ahead, C.green])
+          if (g.behind) pieces.push(['  behind ' + g.behind, C.amber])
+        }
+        let px = gx
+        for (const [t, color, bold] of pieces) {
+          if (px + textWidth(t) > x + w) break
+          text(img, t, px, y, color, 1, bold === true)
+          px += textWidth(t)
+        }
+      },
+    })
+    for (let i = 0; i < 3; i++) {
+      rows.push({
+        g: 'changes',
+        p: 2,
+        h: 1,
+        draw(img, x, y, w) {
+          const f = (view.files || [])[i]
+          if (!f) return
+          // the last two parts of the path: the file and the folder it is in
+          const short = f.path.split('/').slice(-2).join('/')
+          const nums = '+' + f.added + ' -' + f.removed
+          text(img, fit(short, w - textWidth(nums) - 3 * CW), x, y, C.text)
+          const nx = x + w - textWidth(nums)
+          text(img, '+' + f.added, nx, y, C.green, 1, true)
+          text(img, ' -' + f.removed, nx + textWidth('+' + f.added), y, C.red, 1, true)
+        },
+      })
+    }
+  }
+
   return rows
 }
 
@@ -635,6 +705,7 @@ function sparkline(img, x, y, w, t) {
 // The HUD is three separate cards with air between them, each about one thing:
 //   usage     context, plan limits, and how both have moved
 //   activity  the turn, tools running and done, the todo in progress, permission checks
+//   changes   the files Claude changed with their lines, and the git state
 //   setup     what is configured (CLAUDE.md, rules, MCP, hooks) and the prompt cache
 const GROUP_GAP = 12
 const ROW_GAP = 4 // air between the rows of a card
@@ -652,7 +723,9 @@ export function hudPlan(view, now, w, groups, budget) {
     while (cost() > budget && plan.some((c) => c.rows.some((r) => r.p === p))) {
       // setup is the least urgent card, so it goes before the others lose anything
       const c = plan.filter((k) => k.rows.some((r) => r.p === p)).sort((x, y) => (y.group === 'setup') - (x.group === 'setup') || y.rows.length - x.rows.length)[0]
-      c.rows.splice(c.rows.map((r) => r.p).lastIndexOf(p), 1)
+      // the changes card is only useful whole: when it is the one to give, all of it goes
+      if (c.group === 'changes') c.rows.length = 0
+      else c.rows.splice(c.rows.map((r) => r.p).lastIndexOf(p), 1)
     }
   }
   return plan.filter((c) => c.rows.length > 0)
@@ -739,18 +812,22 @@ function effortLevel(effort) {
 }
 
 function mainCard(img, x, y, w, h, view, now) {
-  const active = view.main.status !== 'idle' && view.main.status !== 'done'
-  card(img, x, y, w, h, C.orange, active)
+  // Waiting for the person outranks everything else the card says: it turns amber, pulses, and names what
+  // it waits on in words, so it does not rest on the colour
+  const att = view.attention
+  const active = Boolean(att) || (view.main.status !== 'idle' && view.main.status !== 'done')
+  const accent = att ? C.amber : C.orange
+  card(img, x, y, w, h, accent, active)
   const r1 = y + INSET_Y // the three text rows
   const r2 = r1 + CH
   const r3 = r2 + CH
-  statusDot(img, x, r1, C.orange, active, now)
+  statusDot(img, x, r1, accent, active, now)
   const title = (view.model || 'model') + ' · ' + (view.effort || '-')
-  const status = view.main.status
+  const status = att ? 'waiting for you' : view.main.status
   const room = w - TEXT_X - INSET_X - (status.length + 2) * CW
-  text(img, fit(title + (room > 24 * CW ? ' · main session' : ''), room), x + TEXT_X, r1, active ? C.orange : C.text, 1, true)
-  text(img, status, x + w - INSET_X - textWidth(status), r1, active ? C.orange : C.dim)
-  text(img, fit(view.main.task, w - TEXT_X - INSET_X), x + TEXT_X, r2, C.soft)
+  text(img, fit(title + (room > 24 * CW ? ' · main session' : ''), room), x + TEXT_X, r1, active ? accent : C.text, 1, true)
+  text(img, status, x + w - INSET_X - textWidth(status), r1, active ? accent : C.dim, 1, Boolean(att))
+  text(img, fit(att ? 'waiting for ' + att.label : view.main.task, w - TEXT_X - INSET_X), x + TEXT_X, r2, att ? C.amber : C.soft)
   text(img, 'effort', x + TEXT_X, r3, C.dim)
   const lvl = effortLevel(view.effort)
   // five capsules, centred on the text row
@@ -806,7 +883,19 @@ function agentCard(img, x, y, w, h, a, now) {
   card(img, x, y, w, h, accent, active)
   const r1 = y + INSET_Y
   statusDot(img, x, r1, accent, active, now)
-  text(img, fit(a.label + (w >= 30 * CW ? ' · ' + a.role : ''), w - TEXT_X - INSET_X), x + TEXT_X, r1, C.text, 1, true)
+  // what it has cost (an estimate) and how full its context is, when the engine reports them
+  const costText = settings.features.agentUsage && settings.features.cost && Number.isFinite(a.cost) ? money(a.cost) : ''
+  const ctxText = settings.features.agentUsage && Number.isFinite(a.ctxPct) ? a.ctxPct + '%' : ''
+  let metaW = 0
+  if (ctxText) {
+    text(img, ctxText, x + w - INSET_X - textWidth(ctxText), r1, a.ctxPct > 80 ? C.red : a.ctxPct > 60 ? C.amber : C.soft, 1, a.ctxPct > 60)
+    metaW += textWidth(ctxText) + CW
+  }
+  if (costText) {
+    text(img, costText, x + w - INSET_X - metaW - textWidth(costText), r1, C.soft)
+    metaW += textWidth(costText) + CW
+  }
+  text(img, fit(a.label + (w >= 30 * CW ? ' · ' + a.role : ''), w - TEXT_X - INSET_X - metaW), x + TEXT_X, r1, C.text, 1, true)
   text(img, fit(a.role + ' · ' + a.task, w - TEXT_X - INSET_X), x + TEXT_X, r1 + CH, C.soft)
   const sg = a.status === 'running' ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
   const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
@@ -905,8 +994,10 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
     y += Math.ceil((bh + 14) / CH)
   }
 
-  // Three cards at the top, with air between them; when the pane is short, setup goes first
-  const plan = hudPlan(view, now, W - 2 * PAD, ['usage', 'activity', 'setup'], wide ? 16 : Math.max(9, Math.floor(rows * 0.45)))
+  // Four cards at the top, with air between them. In a short pane (under 36 rows) the HUD keeps the share it
+  // always had, so the docs card is not squeezed out; a taller pane gives the changes card room as well.
+  // When the pane is short, setup goes first
+  const plan = hudPlan(view, now, W - 2 * PAD, ['usage', 'activity', 'changes', 'setup'], wide ? 22 : Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58))))
   // Positions from here on are in pixels with a fixed gap, not rounded to text rows: every card is
   // the same distance from the one above
   const cardsTop = y * CH + 6

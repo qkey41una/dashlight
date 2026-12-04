@@ -56,7 +56,7 @@ claude --plugin-dir /path/to/dashlight
 
 ## 显示什么
 
-仪表盘由三张卡片组成，下面是各个 agent 和文件。
+仪表盘由四张卡片组成，下面是各个 agent 和文件。
 
 **用量**
 - 上下文，以及会话报告的每个套餐额度（5 小时、7 天），各画成一条仪表，并标出距离重置的时间。没有额度数据时会直接说明，不会显示 0%。
@@ -69,6 +69,11 @@ claude --plugin-dir /path/to/dashlight
 - 会话内编辑累计的增减行数（在本轮行的右端，横条里也有）。
 - 正在进行的待办，以及清单完成了多少。
 - 权限检查，一格一个：绿色是规则放行，蓝色是询问后通过，琥珀色是等你回答，红色是拒绝。只统计模型自己发起的工具调用。
+
+**改动**
+- Claude 改过的文件（最近三个，按首次改动的顺序排），每个带增减行数，以及会话的总数。
+- git 状态：分支、改动了多少个文件、领先或落后上游多少。没有上游时不说领先落后。
+- 面板矮的时候这张卡整张一起丢掉，让 docs 卡保住空间。
 
 **配置**
 - CLAUDE.md、rules、MCP 服务器和 hooks 的数量，计数方式与 claude-hud 一致。
@@ -84,7 +89,8 @@ claude --plugin-dir /path/to/dashlight
 - Claude Code 既不给 mod 后台任务的清单，也不给权限模式，所以 dashlight 像 claude-hud 一样从会话的 transcript 里读，并用你设置里的 `permissions.defaultMode` 作为回退。这是文件格式，不是官方接口：格式变了，这几部分会静默消失，其他部分不受影响。一个 shell 在 transcript 里出现结束通知之前都算运行中；输出文件 15 分钟没有变化的显示为 `quiet`（可能已经结束），不计入运行数。`/reload-plugins` 之后，只会重新认领仍在写输出的 shell。输出显示前会遮掉凭据、去掉颜色码。这里的数字可能和 Claude Code 自己的底栏不一致，按这一行也不会打开 Claude Code 自带的 shell 面板，那个没有给 mod 的接口。
 
 **Agent 与文件**
-- 顾问、主会话和每个子 agent 各一张卡。只有正在工作的卡片边框是亮的，空闲的很淡。
+- 顾问、主会话和每个子 agent 各一张卡。只有正在工作的卡片边框是亮的，空闲的很淡。每张子 agent 卡显示它的费用估算，以及上下文窗口用了多少，数据来自引擎自己的 agent 清单。
+- Claude 停下来等你（要权限、要你回答、开了对话框）时，主会话卡变琥珀色，写明 `waiting for you` 和在等什么，横条以它开头，等待开始时弹一条消息。它不只靠颜色：文字也写着。
 - 读取或保存过的 markdown 文件，按类型区分：rule、skill、CLAUDE.md、memory、其他。
 
 **输入框上方的一行**
@@ -106,7 +112,7 @@ claude --plugin-dir /path/to/dashlight
 | `renderer` | `auto` | `image`、`text` 或 `auto`。图片需要能显示图片的终端（Ghostty、kitty、WezTerm）；其他终端、tmux 和 ssh 下 `auto` 会用文字版 |
 | `fps` | `10` | 有任务运行时每秒重绘次数 |
 | `pane_columns` | `64` | 侧边面板请求的宽度（40 到 120） |
-| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_shells` `show_mode` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | 全部开启 | 每个部分一个开关 |
+| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_shells` `show_mode` `show_attention` `show_agent_usage` `show_files` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | 全部开启 | 每个部分一个开关 |
 | `alert_context` | `85` | 上下文达到多少百分比时提醒一次；`0` 为关闭 |
 | `alert_limit` | `90` | 套餐额度同上 |
 | `color_main` `color_advisor` `color_checker` `color_swarm` `color_error` `color_warn` | 空 | 覆盖颜色，每个填六位十六进制，如 `#d97757` |

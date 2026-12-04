@@ -110,6 +110,9 @@ export const FEATURE_OPTIONS = {
   show_cost: 'cost',
   show_breakdown: 'breakdown',
   show_shells: 'shells',
+  show_attention: 'attention',
+  show_agent_usage: 'agentUsage',
+  show_files: 'files',
   show_mode: 'mode',
   show_gate: 'gate',
   show_changes: 'changes',
@@ -135,7 +138,7 @@ export const settings = {
   fps: 10,
   paneColumns: 64, // how wide the dashboard asks the side pane to be
   alerts: { context: 85, limit: 90 }, // a toast when a figure crosses this percent; 0 turns it off
-  features: { shells: true, mode: true, breakdown: true, cost: true, receipt: true, gate: true, changes: true, band: true, cache: true, forecast: true, trends: true, session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
+  features: { attention: true, agentUsage: true, files: true, shells: true, mode: true, breakdown: true, cost: true, receipt: true, gate: true, changes: true, band: true, cache: true, forecast: true, trends: true, session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
 }
 
 // "#d97757" or "d97757" to a number, or null when it is not six hex digits

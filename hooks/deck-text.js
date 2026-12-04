@@ -46,6 +46,8 @@ export function textRows(els, v, now) {
   if (f.cost && v.cost !== null && v.cost !== undefined) tail.push(money(v.cost))
   if (v.demo) tail.push('DEMO')
   out.push(row([...head, ['   ' + tail.join('  '), C.soft]]))
+  // waiting for the person comes straight after the header, in words as well as colour
+  if (f.attention && v.attention) out.push(row([['! waiting for ' + v.attention.label, C.amber, true]]))
 
   // usage
   const ctx = v.ctx
@@ -87,6 +89,15 @@ export function textRows(els, v, now) {
     const p = turnPieces(v.receipt, v.changes)
     out.push(row([[(v.receipt.live ? 'turn ' : 'last '), C.dim], ...p.main, ...(p.total ? [['  ', C.dim], ...p.total] : [])]))
   }
+  if (f.files) {
+    const c = v.changes
+    out.push(row([['changes ', C.dim], ...(c ? [['+' + c.added, C.green, true], [' -' + c.removed, C.red, true], ['  ' + c.files + (c.files === 1 ? ' file' : ' files'), C.soft]] : [['no edits yet', C.dim]])]))
+    if (v.branch) {
+      const g = v.git
+      out.push(row([['git ', C.dim], [v.branch, C.text, true], ...(g ? [[g.files === 0 ? '  clean' : '  ' + g.files + ' changed', C.soft], ...(g.ahead ? [['  ahead ' + g.ahead, C.green]] : []), ...(g.behind ? [['  behind ' + g.behind, C.amber]] : [])] : [])]))
+    }
+    for (const fl of v.files || []) out.push(row([['  ' + fl.path.split('/').slice(-2).join('/') + ' ', C.text], ['+' + fl.added, C.green], [' -' + fl.removed, C.red]]))
+  }
   if (f.gate && v.gate) {
     const g = v.gate
     // a different glyph for each kind as well as a different colour: colour alone is not enough
@@ -113,7 +124,7 @@ export function textRows(els, v, now) {
   }
   out.push(row([[status(v.main.status) + ' ', C.orange], [(v.model || 'main') + ' ', C.text, true], [v.main.status + ' · ' + v.main.task, C.soft]]))
   if (f.agents) {
-    for (const a of v.agents.slice(-4)) out.push(row([[status(a.status) + ' ', accentOf(a.kind)], [a.label + ' ', C.text, true], [a.role + ' · ' + a.detail, a.status === 'failed' ? C.red : a.status === 'done' ? C.green : C.soft]]))
+    for (const a of v.agents.slice(-4)) out.push(row([[status(a.status) + ' ', accentOf(a.kind)], [a.label + ' ', C.text, true], [a.role + ' · ' + a.detail + (f.agentUsage && f.cost && Number.isFinite(a.cost) ? ' · ' + money(a.cost) : '') + (f.agentUsage && Number.isFinite(a.ctxPct) ? ' · ctx ' + a.ctxPct + '%' : ''), a.status === 'failed' ? C.red : a.status === 'done' ? C.green : C.soft]]))
   }
 
   if (f.docs) {

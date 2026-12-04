@@ -56,7 +56,7 @@ The pane asks for its width each time it opens (`pane_columns`, default 64). If 
 
 ## What it shows
 
-The dashboard is three cards, then the cast and the files.
+The dashboard is four cards, then the cast and the files.
 
 **Usage**
 - Context, and every plan limit the session reports (5 hour, 7 day), each as a gauge with the time until it resets. With no limits reported it says so instead of showing 0%.
@@ -69,6 +69,11 @@ The dashboard is three cards, then the cast and the files.
 - Lines added and removed by edits in the session (total at the right of the turn row, and in the band).
 - The todo in progress, and how far through the list.
 - Permission checks, one cell each: green allowed by a rule, blue asked and approved, amber waiting for an answer, red denied. Only the model's own tool calls count.
+
+**Changes**
+- The files Claude changed (the newest three, in the order it first touched them), each with its lines added and removed, and the session's total.
+- The git state: the branch, how many files are changed, and how far it is ahead of or behind its upstream. Nothing is said about ahead and behind when there is no upstream.
+- In a short pane this whole card goes at once, so the docs card keeps its room.
 
 **Setup**
 - Counts of CLAUDE.md files, rules, MCP servers and hooks, counted the way claude-hud counts them.
@@ -84,7 +89,8 @@ The dashboard is three cards, then the cast and the files.
 - Claude Code gives a mod neither a list of background tasks nor the permission mode, so dashlight reads them from the session's transcript, the way claude-hud does, and from the `permissions.defaultMode` in your settings. That is a file format, not an official API: if it changes, these parts go quiet and nothing else is affected. A shell counts as running until its end notice shows in the transcript; one whose output file has not changed for 15 minutes is shown as `quiet` (it may have ended) and is not counted. After `/reload-plugins`, only shells that are still writing are picked up again. The output is masked for credentials and stripped of colour codes before it is shown. The count can differ from Claude Code's own footer, and pressing the line does not open Claude Code's own shell panel; that has no interface for a mod.
 
 **Agents and files**
-- The advisor, the main session and each subagent as cards. A card has a bright edge only while it is working; idle ones are faint.
+- The advisor, the main session and each subagent as cards. A card has a bright edge only while it is working; idle ones are faint. Each subagent card shows its cost estimate and how much of its context window it has used, from the engine's own list of agents.
+- When Claude stops to wait for you (a permission, your answer, a dialog), the main card turns amber and says `waiting for you` and what for, the band begins with it, and one message shows when the wait starts. It does not rest on the colour: the words are there too.
 - The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
 
 **One line above the prompt**
@@ -106,7 +112,7 @@ In `/config`, under the plugin's name. A change applies in a new session, or aft
 | `renderer` | `auto` | `image`, `text`, or `auto`. A picture needs a terminal that draws images (Ghostty, kitty, WezTerm); anywhere else, and under tmux or ssh, `auto` uses a text version |
 | `fps` | `10` | Redraws per second while something is working |
 | `pane_columns` | `64` | Width the side pane asks for (40 to 120) |
-| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_shells` `show_mode` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | all on | One switch for each part |
+| `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_shells` `show_mode` `show_attention` `show_agent_usage` `show_files` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | all on | One switch for each part |
 | `alert_context` | `85` | Percent of context at which a message shows once; `0` turns it off |
 | `alert_limit` | `90` | The same for plan limits |
 | `color_main` `color_advisor` `color_checker` `color_swarm` `color_error` `color_warn` | empty | Colour overrides, each a six digit hex such as `#d97757` |

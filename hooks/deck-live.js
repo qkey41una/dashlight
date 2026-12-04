@@ -27,6 +27,7 @@ let slowTimer = null
 let toolSeq = 0
 let breakdownQueued = false
 let shellTimer = null
+let agentTimer = null
 
 // A call that may return a promise: one that rejects must not go unhandled
 function quiet(p) {
@@ -59,7 +60,9 @@ function freshState() {
     forecast: new Map(),
     alertArmed: new Map(),
     trends: { ctx: [], limit5: [] },
-    changes: { added: 0, removed: 0, files: new Set() },
+    changes: { added: 0, removed: 0, files: new Map() },
+    attention: null,
+    git: null,
     breakdown: null,
     breakdownAt: 0,
     shells: new Map(),
@@ -250,6 +253,7 @@ export async function refreshGit($, cwd) {
     if (branch.exitCode !== 0) {
       state.branch = ''
       state.dirty = false
+      state.git = null
     } else {
       let name = String(branch.stdout).trim()
       if (name === '') {
@@ -260,11 +264,27 @@ export async function refreshGit($, cwd) {
       // collide with the user's own git command or an IDE running at the same moment
       const status = await $.process.run(['git', '--no-optional-locks', 'status', '--porcelain'], { cwd, timeoutMs: 4000 })
       state.branch = name
-      state.dirty = status.exitCode === 0 && String(status.stdout).trim() !== ''
+      const porcelain = status.exitCode === 0 ? String(status.stdout).split('\n').filter((l) => l.trim() !== '') : []
+      state.dirty = porcelain.length > 0
+      // how far this branch is from its upstream; none without one
+      let ahead = null
+      let behind = null
+      try {
+        const lr = await $.process.run(['git', 'rev-list', '--left-right', '--count', '@{upstream}...HEAD'], { cwd, timeoutMs: 4000 })
+        const m = lr.exitCode === 0 ? /^(\d+)\s+(\d+)/.exec(String(lr.stdout).trim()) : null
+        if (m) {
+          behind = Number(m[1])
+          ahead = Number(m[2])
+        }
+      } catch (err) {
+        // no upstream: nothing to say
+      }
+      state.git = { files: porcelain.length, ahead, behind }
     }
   } catch (err) {
     state.branch = ''
     state.dirty = false
+    state.git = null
   }
   try {
     await touch($)
@@ -579,7 +599,12 @@ export async function onToolEnd($, e, result) {
     if (lines && (lines.added > 0 || lines.removed > 0)) {
       state.changes.added += lines.added
       state.changes.removed += lines.removed
-      if (lines.file) state.changes.files.add(lines.file)
+      if (lines.file) {
+        const f = state.changes.files.get(lines.file) || { added: 0, removed: 0 }
+        f.added += lines.added
+        f.removed += lines.removed
+        state.changes.files.set(lines.file, f)
+      }
       state.turn.added += lines.added
       state.turn.removed += lines.removed
     }
@@ -704,6 +729,7 @@ export async function onAgentSpawn($, e, started) {
     state.agents.splice(at < 0 ? 0 : at, 1)
   }
   say(now, kind === 'other' ? 'agent' : kind, 'spawned · ' + roleOf(kind, type))
+  $.clock.after(400, () => quiet(refreshAgents($)))
   await touch($)
 }
 
@@ -940,6 +966,63 @@ export async function onMeasure($, e) {
   await touch($)
 }
 
+// ---------------------------------------------------------------- waiting for the person
+
+const WAIT_LABEL = { 'permission prompt': 'permission', 'input needed': 'your answer', 'dialog open': 'a dialog', 'goal proposal': 'a goal', 'sandbox request': 'sandbox access', 'worker request': 'a worker' }
+
+// The session stopped to ask the person something: say so where they will see it, and once as a message,
+// because this is the moment someone has switched to another window. Observed only.
+export async function onSessionState($, e) {
+  const now = await $.clock.now()
+  if (e && e.status === 'waiting') {
+    const label = WAIT_LABEL[e.waitingFor] || 'you'
+    if (state.attention === null) {
+      state.attention = { label, since: now }
+      if (settings.features.attention) alertToast($, 'Claude is waiting for ' + label, 'waiting')
+    } else state.attention.label = label
+  } else {
+    state.attention = null
+  }
+  await touch($)
+}
+
+function attentionView(st, now) {
+  return st.attention && settings.features.attention ? { label: st.attention.label, sinceMs: now - st.attention.since } : null
+}
+
+// ---------------------------------------------------------------- what each subagent costs
+
+// Cost estimate and how full each subagent's context is, from the engine's own list of its agents. Kept
+// only for the agents this dashboard already draws; an agent the list does not know stays as it was.
+export async function refreshAgents($) {
+  if (!settings.features.agentUsage) return
+  try {
+    const list = await $.agent.list()
+    if (!Array.isArray(list)) return
+    for (const info of list) {
+      const a = state.agents.find((x) => x.id === info.id)
+      if (!a) continue
+      a.cost = info.cost && Number.isFinite(info.cost.usd) ? info.cost.usd : null
+      a.ctxPct = Number.isFinite(info.tokenCount) && info.contextWindowSize > 0 ? Math.min(100, Math.round((info.tokenCount / info.contextWindowSize) * 100)) : null
+    }
+    // look again every 10 seconds while an agent runs
+    const running = state.agents.some((a) => a.status === 'running')
+    if (running && agentTimer === null) agentTimer = $.clock.every(10000, () => quiet(refreshAgents($)))
+    else if (!running && agentTimer !== null) {
+      agentTimer.cancel()
+      agentTimer = null
+    }
+    await touch($)
+  } catch (err) {
+    // the cards simply show no figures
+  }
+}
+
+// The files Claude changed, in the order it first touched them, the newest three: the order never reshuffles
+function filesView(st) {
+  return [...st.changes.files.entries()].slice(-3).map(([path, f]) => ({ path, added: f.added, removed: f.removed }))
+}
+
 // A permission check on one of the model's own calls: allowed by a rule, put to someone (an `ask`,
 // settled when the call finishes), or refused. Checks that plugins raise themselves, and queries with
 // no call behind them, are not the model's calls and are left out.
@@ -1097,6 +1180,9 @@ export function viewOf(st, now) {
     main,
     advisor: st.advisor,
     agents: st.agents,
+    attention: attentionView(st, now),
+    git: st.git,
+    files: filesView(st),
     log: st.log,
     prompt: st.prompt,
   }
@@ -1113,6 +1199,7 @@ function currentView(now) {
 
 function needsAnimation(v, now) {
   if (demoStart !== null) return true
+  if (v.attention) return true // waiting for the person: the card pulses until they answer
   // A tool that is running is always real work, however long it takes; anything else that looks
   // busy is given up on after ten quiet minutes, so a lost event cannot keep the timer alive
   if (v.tools.running.length > 0) return true
@@ -1239,6 +1326,10 @@ export function resetDeck() {
   if (shellTimer !== null) {
     shellTimer.cancel()
     shellTimer = null
+  }
+  if (agentTimer !== null) {
+    agentTimer.cancel()
+    agentTimer = null
   }
   busy = false
 }
@@ -1387,6 +1478,10 @@ export function bandPieces(v) {
   const pieces = []
   const f = settings.features
   const sep = () => pieces.push([' \u2502 ', C.dim])
+  if (v.attention && f.attention) {
+    pieces.push(['waiting for ' + v.attention.label, C.amber, true])
+    sep()
+  }
   pieces.push([v.model || 'model -', v.model ? C.orange : C.dim, true])
   if (v.effort) pieces.push([' ' + v.effort, C.dim])
   const mode = modeText(v.mode)

@@ -58,7 +58,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, toggleShell } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, toggleShell, onSessionState, refreshAgents } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -893,9 +893,9 @@ test('with the band switched off, the engine draws its own', { options: { show_b
 
 test('when the count pills no longer fit on one line the card makes room for the second', async () => {
   applyOptions({})
-  const withCache = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  const withCache = drawDeckImage(demoState(14), 14000, 50, 140, {}).rows
   applyOptions({ show_cache: false })
-  const without = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  const without = drawDeckImage(demoState(14), 14000, 50, 140, {}).rows
   applyOptions({})
   // five pills do not fit in 50 columns: one more row than four do
   expect(withCache).toBeGreaterThan(without)
@@ -1167,7 +1167,7 @@ test('the turn row says what happened, drops the session total first, and each p
   applyOptions({ show_changes: false })
   expect(turnPieces(r, { added: 1, removed: 1, files: 1 }).total).toBe(null)
   applyOptions({})
-  const row = (o: any) => drawDeckImage(demoState(14), 14000, 50, 60, o).rows
+  const row = (o: any) => drawDeckImage(demoState(14), 14000, 50, 140, o).rows
   const all = row({})
   applyOptions({ show_receipt: false })
   const noReceipt = row({})
@@ -1188,9 +1188,9 @@ test('the text version shows the turn and the permission strip, and the band sho
   expect(text).toMatch(/turn 13s/)
   expect(text).toMatch(/gate .*allowed \d+/)
   const band = bandPieces({ ...demoState(14), tools: null }).map((x: any) => x[0]).join('')
-  expect(band).toMatch(/\+162 -41/)
+  expect(band).toMatch(/\+42 -7/)
   applyOptions({ show_changes: false })
-  expect(bandPieces(demoState(14)).map((x: any) => x[0]).join('')).not.toMatch(/-41/)
+  expect(bandPieces(demoState(14)).map((x: any) => x[0]).join('')).not.toMatch(/\+42 -7/)
   applyOptions({})
 })
 
@@ -1250,7 +1250,7 @@ test('the demo tells one story: the turn runs, edits land with the log, the rece
   expect(end.receipt.durationMs).toBe(27000)
   expect(end.receipt.added).toBe(51) // plus the +9 at 18s
   expect(end.receipt.removed).toBe(10)
-  expect(end.changes).toEqual({ added: 171, removed: 44, files: 6 })
+  expect(end.changes).toEqual({ added: 51, removed: 10, files: 2 }) // the two files on the changes card
   expect(end.gate.cells.length).toBeLessThanOrEqual(40)
   // the receipt stays put once the run is over
   expect(demoState(33).receipt.durationMs).toBe(27000)
@@ -1342,9 +1342,9 @@ test('the breakdown is read at most every 20 seconds, keeps the last reading on 
 
 test('the window bar is drawn, switchable, and the text version names the groups', async () => {
   applyOptions({})
-  const on = drawDeckImage(demoState(14), 14000, 64, 60, {})
+  const on = drawDeckImage(demoState(14), 14000, 64, 140, {})
   applyOptions({ show_breakdown: false })
-  const off = drawDeckImage(demoState(14), 14000, 64, 60, {})
+  const off = drawDeckImage(demoState(14), 14000, 64, 140, {})
   applyOptions({})
   expect(on.rows).toBeGreaterThan(off.rows)
   const el = (type: string) => (props: any) => ({ type, props, children: props.children })
@@ -1403,11 +1403,11 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': 'c1a8407f:640x946',
-  'dark-64x44-end': '13c24e69:640x946',
-  'light-64x40-run': '4e3cbcf4:640x880',
+  'dark-64x44-run': 'b2fd7131:640x946',
+  'dark-64x44-end': 'c9c04422:640x946',
+  'light-64x40-run': '6526ce95:640x880',
   'dark-50x26-narrow': 'b3899404:500x572',
-  'dark-64x40-empty': '9d5fccce:640x880',
+  'dark-64x40-empty': '8f9f6fd9:640x880',
   'solid-64x30-run': '7f74dc6c:640x660',
   // GOLDEN-END
 }
@@ -1955,4 +1955,139 @@ test('review fixes: a quoted destination with spaces is the saved file, and the 
   const pieces: any[] = [['model', 0], [' \u2502 ', 0], ['ctx ', 0, false, true], ['42%', 0], [' \u2502 ', 0], ['\u2713Read\u00d72 ', 0], [' \u2502 ', 0], ['12m', 0]]
   const out = fitPieces(pieces, 26).map((p: any) => p[0]).join('')
   expect(out).toContain('Read')
+})
+
+// ---------------------------------------------------------------------------------------------
+// Waiting for the person, subagent usage, git state, and the files changed
+test('the session waiting for you: shown at once, one message however long it waits, gone when answered', async () => {
+  applyOptions({})
+  resetDeck()
+  const toasts: string[] = []
+  const $ = fake$({ ui: { invalidate() {}, toast: (t: string) => toasts.push(t) } })
+  expect(snapshot(1000).attention).toBe(null)
+  await onSessionState($, { status: 'waiting', waitingFor: 'permission prompt' })
+  expect(snapshot(1000).attention).toMatchObject({ label: 'permission' })
+  await onSessionState($, { status: 'waiting', waitingFor: 'permission prompt' }) // the same wait again
+  await onSessionState($, { status: 'waiting', waitingFor: 'input needed' }) // what it waits on changes
+  expect(toasts).toEqual(['Claude is waiting for permission']) // once, at the start of the wait
+  expect(snapshot(1000).attention.label).toBe('your answer')
+  expect(bandPieces(snapshot(1000))[0][0]).toBe('waiting for your answer') // the band starts with it
+  await onSessionState($, { status: 'busy' })
+  expect(snapshot(1000).attention).toBe(null)
+  await onSessionState($, { status: 'waiting', waitingFor: 'something new' }) // a reason this build does not know
+  expect(snapshot(1000).attention.label).toBe('you')
+  await onSessionState($, { status: 'idle' })
+  // switched off: nothing shown and no message
+  applyOptions({ show_attention: false })
+  toasts.length = 0
+  await onSessionState($, { status: 'waiting', waitingFor: 'permission prompt' })
+  expect(snapshot(1000).attention).toBe(null)
+  expect(toasts).toEqual([])
+  applyOptions({})
+  resetDeck()
+})
+
+test('waiting for you turns the main card amber and says so in words, without moving anything', async () => {
+  applyOptions({ theme: 'dark' })
+  const calm = demoState(5)
+  const waiting = { ...demoState(5), attention: { label: 'permission', sinceMs: 1000 } }
+  const a = drawDeckImage(calm, 5000, 64, 50, {}).img
+  const b = drawDeckImage(waiting, 5000, 64, 50, {}).img
+  expect(b.h).toBe(a.h) // the same size
+  expect(sameBytes(a.data, b.data)).toBe(false) // but not the same picture
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  expect(textRows({ Box: el('Box'), Text: el('Text') }, waiting, 5000).map(flat).join('\n')).toContain('! waiting for permission')
+  expect(demoState(12).attention).toMatchObject({ label: 'permission' })
+  expect(demoState(3).attention).toBe(null)
+  applyOptions({})
+})
+
+test('each subagent shows its cost and how full its context is, from the engine\'s own list', async () => {
+  applyOptions({})
+  resetDeck()
+  let listed = 0
+  let fail = false
+  const $ = fake$({
+    agent: {
+      list: async () => {
+        listed++
+        if (fail) throw new Error('gone')
+        return [
+          { id: 'a1', cost: { usd: 0.42 }, tokenCount: 60000, contextWindowSize: 200000 },
+          { id: 'a2', tokenCount: 5, contextWindowSize: 0 }, // no window: no percentage
+          { id: 'nobody-we-draw', cost: { usd: 9 }, tokenCount: 1, contextWindowSize: 10 },
+        ]
+      },
+    },
+  })
+  await onAgentSpawn($, { subagentType: 'general', description: 'x' }, { agentId: 'a1', model: 'claude-haiku-5-5' })
+  await onAgentSpawn($, { subagentType: 'general', description: 'y' }, { agentId: 'a2', model: 'claude-haiku-5-5' })
+  await refreshAgents($)
+  const [a1, a2] = snapshot(2000).agents
+  expect([a1.cost, a1.ctxPct]).toEqual([0.42, 30])
+  expect([a2.cost, a2.ctxPct]).toEqual([null, null])
+  expect(snapshot(2000).agents).toHaveLength(2) // the unknown agent did not become a card
+  fail = true
+  await refreshAgents($) // the list failing keeps what was known
+  expect(snapshot(2000).agents[0].cost).toBe(0.42)
+  // hidden by its switch, and by the cost switch for the money
+  applyOptions({ show_agent_usage: false })
+  const before = listed
+  await refreshAgents($)
+  expect(listed).toBe(before)
+  applyOptions({})
+  resetDeck()
+})
+
+test('git state: files changed, and how far ahead of or behind the upstream; none without one', async () => {
+  applyOptions({})
+  resetDeck()
+  const run = (upstream: boolean) => async (argv: string[]) => {
+    const cmd = argv.join(' ')
+    if (cmd.includes('branch --show-current')) return { exitCode: 0, stdout: 'main\n' }
+    if (cmd.includes('status --porcelain')) return { exitCode: 0, stdout: ' M a.ts\n?? b.ts\nA  c.ts\n' }
+    if (cmd.includes('rev-list')) return upstream ? { exitCode: 0, stdout: '1\t2\n' } : { exitCode: 128, stdout: '' }
+    return { exitCode: 1, stdout: '' }
+  }
+  await refreshGit(fake$({ process: { run: run(true) } }), '/work')
+  expect(snapshot(1000).git).toEqual({ files: 3, ahead: 2, behind: 1 })
+  expect(snapshot(1000).branch).toBe('main')
+  await refreshGit(fake$({ process: { run: run(false) } }), '/work')
+  expect(snapshot(1000).git).toEqual({ files: 3, ahead: null, behind: null })
+  // not a repository
+  await refreshGit(fake$({ process: { run: async () => ({ exitCode: 128, stdout: '' }) } }), '/work')
+  expect(snapshot(1000).git).toBe(null)
+  expect(snapshot(1000).branch).toBe('')
+  resetDeck()
+})
+
+test('the changes card lists the newest three files in the order they were first touched, with running totals', async () => {
+  resetDeck()
+  const $ = fake$()
+  const edit = (file: string, lines: string[]) => ({ result: { filePath: file, structuredPatch: [{ lines }] } })
+  for (const [i, [file, lines]] of [['/p/a.ts', ['+1', '+2']], ['/p/b.ts', ['+1']], ['/p/a.ts', ['-1']], ['/p/c.ts', ['+1', '-1']], ['/p/d.ts', ['+1']]].entries() as any) {
+    await onToolEnd($, { tool: 'Edit', tool_use_id: 'e' + i }, edit(file, lines))
+  }
+  const v = snapshot(2000)
+  // a.ts was touched first and again later: its place does not move, and the oldest file falls off the list
+  expect(v.files.map((f: any) => f.path)).toEqual(['/p/b.ts', '/p/c.ts', '/p/d.ts'])
+  expect(v.changes).toEqual({ added: 5, removed: 2, files: 4 })
+  const c = v.files.find((f: any) => f.path === '/p/c.ts')
+  expect([c.added, c.removed]).toEqual([1, 1])
+  resetDeck()
+})
+
+test('the changes card goes as a whole in a short pane, never leaving a lone title', async () => {
+  applyOptions({})
+  const v = demoState(22)
+  for (let budget = 4; budget <= 30; budget++) {
+    const plan = hudPlan(v, 22000, 468, ['usage', 'activity', 'changes', 'setup'], budget)
+    const c = plan.find((x: any) => x.group === 'changes')
+    if (c) expect(c.rows.length, 'budget ' + budget).toBeGreaterThan(1)
+  }
+  // and with its switch off it is not there at all
+  applyOptions({ show_files: false })
+  expect(hudPlan(v, 22000, 468, ['usage', 'activity', 'changes', 'setup'], 40).some((x: any) => x.group === 'changes')).toBe(false)
+  applyOptions({})
 })

@@ -22,6 +22,7 @@ import {
   onToolEnd,
   onToolCheck,
   onCompact,
+  onSessionState,
   onShellPress,
   refreshTranscript,
   onDoc,
@@ -223,6 +224,17 @@ export function register(on, options) {
       } else {
         await onShellPress($, e.element)
       }
+    } catch (err) {
+      // display only
+    }
+    return result
+  })
+
+  // The session waiting on the person, watched and passed on unchanged
+  on('session.state', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      await onSessionState($, e)
     } catch (err) {
       // display only
     }

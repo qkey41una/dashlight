@@ -29,6 +29,12 @@ function demoShells(t) {
   return { items, more: 0, running: testDone ? 1 : 2 }
 }
 
+// The files the two edits touched, in the order they came
+function demoFiles(t) {
+  const list = [['src/auth/session.ts', 42, 7, 9], ['src/auth/cache.ts', 9, 3, 18]]
+  return list.filter((f) => t >= f[3]).map(([path, added, removed]) => ({ path: '/work/my-project/' + path, added, removed }))
+}
+
 // What the demo's turn has done by second t: the prompt lands at 1s, the run ends at 28s
 const TURN_START = 1
 const TURN_END = 28
@@ -36,10 +42,10 @@ const TURN_END = 28
 const edits = (t) => [t >= 9 ? [42, 7] : null, t >= 18 ? [9, 3] : null].filter(Boolean)
 
 function demoChanges(t) {
-  const e = edits(t)
-  if (e.length === 0) return null
-  // the session had already changed 120 and 34 lines before this turn
-  return { added: 120 + e.reduce((s, x) => s + x[0], 0), removed: 34 + e.reduce((s, x) => s + x[1], 0), files: 4 + e.length }
+  // the session total is the sum of the files listed on the changes card, so the two always agree
+  const files = demoFiles(t)
+  if (files.length === 0) return null
+  return { added: files.reduce((s, f) => s + f.added, 0), removed: files.reduce((s, f) => s + f.removed, 0), files: files.length }
 }
 
 // One permission check about every 0.7s while the turn runs: mostly allowed by a rule, a few asked
@@ -113,6 +119,10 @@ export function demoState(t) {
     gate: demoGate(t),
     receipt: demoReceipt(t, cost),
     mode: 'auto',
+    // the run stops for a permission at 11.6s, just when the failing test is denied one
+    attention: between(t, 11.6, 13.6) ? { label: 'permission', sinceMs: Math.round((t - 11.6) * 1000) } : null,
+    git: { files: 2 + edits(t).length, ahead: 2, behind: 0 },
+    files: demoFiles(t),
     shells: demoShells(t),
     breakdown: demoBreakdown(ctx),
     compact: t > 13.5 ? { count: 1, agoMs: Math.round((t - 13.5) * 60000), trigger: 'auto', before: 160000, after: 34000 } : null,
@@ -165,6 +175,8 @@ export function demoState(t) {
       label: 'Haiku 5.5',
       role: 'swarm x6',
       status: swarmDone >= 1 ? 'done' : 'running',
+      cost: 0.02 + 0.05 * clamp01((t - 6) / 7),
+      ctxPct: Math.round(8 + 24 * clamp01((t - 6) / 7)),
       task: 'bulk work',
       detail: 'medium',
       chips: chips.map((c, i) => ({ label: c, state: i < n ? 'done' : i === n && swarmDone < 1 ? 'running' : 'wait' })),
@@ -172,6 +184,8 @@ export function demoState(t) {
     state.agents.push({
       id: 'a2',
       kind: 'checker',
+      cost: 0.03 + 0.12 * clamp01((t - 8) / 14),
+      ctxPct: Math.round(12 + 52 * clamp01((t - 8) / 14)),
       label: 'Sonnet 5.5',
       role: 'checker',
       status: t < 9 ? 'waiting' : checkerPass ? (t >= 22 ? 'done' : 'running') : checkerFail ? 'failed' : 'running',
