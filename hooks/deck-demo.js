@@ -29,9 +29,10 @@ export function demoState(t) {
     elapsedMs: (12 * 60 + t) * 1000,
     switched: between(t, 20, 27) ? { from: 'Sonnet 5.5', to: 'Opus 5.5' } : null,
     limits: [
-      { label: '5h', pct: 23 + Math.round(t / 4), resetsInMs: (3 * 60 + 12) * 60000 - t * 1000 },
+      { label: '5h', pct: 23 + Math.round(t / 4), resetsInMs: (3 * 60 + 12) * 60000 - t * 1000, outInMs: t > 8 ? (58 - t) * 60000 : null },
       { label: '7d', pct: 41, resetsInMs: 3 * 24 * 3600000 },
     ],
+    cache: { ratio: 94, warm: true, leftMs: (4 * 60 - (t % 30) * 8) * 1000 },
     env: { claudeMd: 2, rules: 3, mcp: 4, hooks: 16, unreadable: false },
     tools: {
       counts: [

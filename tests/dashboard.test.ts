@@ -58,11 +58,11 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
-import { drawDeckImage, pickAgents, layoutPills } from '../hooks/deck-img.js'
+import { drawDeckImage, pickAgents, layoutPills, cachePill } from '../hooks/deck-img.js'
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
@@ -732,4 +732,170 @@ test('a short pane keeps the main card whole, and an unknown effort lights nothi
     expect(used).toBeLessThanOrEqual(rows)
     expect(img.h).toBe(used * CH)
   }
+})
+
+// A `$` that also records toasts, for the alerts
+function toast$() {
+  const toasts: any[] = []
+  const $ = fake$({ ui: { invalidate() {}, toast: (text: string, o: any) => toasts.push([text, o]) } })
+  return { $, toasts }
+}
+const measure = (pct: number, limits: any[] = [], extra: any = {}) => ({ context: { window: 200000, percent: pct, tokens: pct * 2000 }, rateLimits: limits, ...extra })
+
+test('the cache hit rate is what the cache served of all the input, over the main loop only', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onStepDone($, { turnId: 't', agentId: undefined }, { usage: { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 800, cache_creation_input_tokens: 100 } })
+  // a subagent's response does not count towards the main conversation's cache
+  await onStepDone($, { turnId: 't', agentId: 'sub' }, { usage: { input_tokens: 5000, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
+  expect(snapshot(1000).cache).toEqual({ ratio: 80, warm: false, leftMs: null })
+})
+
+test('the cache pill says how long it stays warm, and when it has gone cold', async () => {
+  resetDeck()
+  const $ = fake$()
+  expect(snapshot(1000).cache).toBe(null)
+  await onMeasure($, measure(10, [], { promptCache: { isWarm: true, expiresAt: 1000 + 4 * 60000, ttl: '5m' } }))
+  expect(snapshot(1000).cache).toEqual({ ratio: null, warm: true, leftMs: 240000 })
+  expect(cachePill(snapshot(1000).cache)).toEqual({ label: 'cache', n: '4m', tone: 'ok' })
+  expect(cachePill({ ratio: 94, warm: true, leftMs: 30000 })).toEqual({ label: 'cache', n: '94% <1m', tone: 'warn' })
+  expect(cachePill({ ratio: 94, warm: false, leftMs: null })).toEqual({ label: 'cache', n: '94% cold', tone: 'dim' })
+  // past its expiry it reads cold even if no new measure arrived
+  expect(snapshot(1000 + 5 * 60000).cache.warm).toBe(false)
+})
+
+test('the forecast needs five minutes and two points, and only shows when it beats the reset', async () => {
+  const s = (t: number, pct: number) => ({ t: t * 60000, pct })
+  const HOUR = 3600000
+  expect(forecastOut([s(0, 10)], HOUR)).toBe(null)
+  expect(forecastOut([s(0, 10), s(4, 20)], HOUR)).toBe(null) // under five minutes
+  expect(forecastOut([s(0, 10), s(10, 11)], HOUR)).toBe(null) // under two points
+  // 10 points in 10 minutes, at 20 now: 80 left at one point a minute is 80 minutes
+  expect(forecastOut([s(0, 10), s(10, 20)], 3 * HOUR)).toBe(80 * 60000)
+  // it does not beat a reset that comes first, nor can it be told without one
+  expect(forecastOut([s(0, 10), s(10, 20)], HOUR)).toBe(null)
+  expect(forecastOut([s(0, 10), s(10, 20)], null)).toBe(null)
+  // only the last half hour counts
+  expect(forecastOut([s(0, 0), s(60, 50), s(70, 60)], 3 * HOUR)).toBe(40 * 60000)
+})
+
+test('the 5 hour window gets a forecast from its own readings, the 7 day window does not, and a reset starts over', async () => {
+  resetDeck()
+  const $ = fake$()
+  const soon = new Date(Date.now() + 3 * 3600000).toISOString()
+  const readings = (pct5: number, pct7: number, resets = soon) => [
+    { kind: 'five_hour', percentUsed: pct5, resetsAt: resets },
+    { kind: 'seven_day', percentUsed: pct7, resetsAt: resets },
+  ]
+  await onMeasure($, measure(10, readings(10, 10)))
+  $.tick(10 * 60000)
+  await onMeasure($, measure(10, readings(20, 20)))
+  const v = snapshot(1000 + 10 * 60000)
+  expect(v.limits[0].outInMs).toBeGreaterThan(0)
+  expect(v.limits[1].outInMs).toBe(null)
+  // the window resets: its readings start over, so no forecast until it has been watched again
+  $.tick(60000)
+  await onMeasure($, measure(10, readings(2, 2, new Date(Date.now() + 5 * 3600000).toISOString())))
+  expect(snapshot(1000 + 11 * 60000).limits[0].outInMs).toBe(null)
+})
+
+test('an alert shows once at the line, again only after a five point drop, and never at 0', async () => {
+  resetDeck()
+  applyOptions({ alert_context: 85, alert_limit: 90 })
+  const { $, toasts } = toast$()
+  await onMeasure($, measure(80))
+  expect(toasts).toHaveLength(0)
+  await onMeasure($, measure(86))
+  expect(toasts).toHaveLength(1)
+  expect(toasts[0][0]).toContain('86%')
+  expect(toasts[0][1]).toMatchObject({ place: 'bar', key: 'dashlight-ctx' })
+  await onMeasure($, measure(88)) // still past the line: no second message
+  await onMeasure($, measure(84)) // hovering just below: still quiet, and not re-armed
+  await onMeasure($, measure(86))
+  expect(toasts).toHaveLength(1)
+  await onMeasure($, measure(79)) // five points below: armed again
+  await onMeasure($, measure(86))
+  expect(toasts).toHaveLength(2)
+  resetDeck()
+  applyOptions({ alert_context: 0, alert_limit: 0 })
+  const off = toast$()
+  await onMeasure(off.$, measure(99, [{ kind: 'five_hour', percentUsed: 99 }]))
+  expect(off.toasts).toHaveLength(0)
+  applyOptions({})
+})
+
+test('a session that starts past the line says so once, and each limit has its own alert', async () => {
+  resetDeck()
+  applyOptions({ alert_context: 85, alert_limit: 90 })
+  const { $, toasts } = toast$()
+  await onMeasure($, measure(90, [{ kind: 'five_hour', percentUsed: 95 }, { kind: 'seven_day', percentUsed: 50 }]))
+  const texts = toasts.map((x) => x[0])
+  expect(texts).toHaveLength(2)
+  expect(texts.some((x: string) => x.includes('Context'))).toBe(true)
+  expect(texts.some((x: string) => x.includes('5h limit'))).toBe(true)
+  expect(toasts.map((x) => x[1].key).sort()).toEqual(['dashlight-ctx', 'dashlight-limit-5h'])
+  await onMeasure($, measure(91, [{ kind: 'five_hour', percentUsed: 96 }, { kind: 'seven_day', percentUsed: 92 }]))
+  expect(toasts).toHaveLength(3) // only the 7 day window is new
+  applyOptions({})
+})
+
+test('the band says the main things on one line, drops the tail when narrow, and never ends on a separator', async () => {
+  applyOptions({})
+  const live: any = { ...demoState(14), demo: false }
+  const texts = (pieces: any[]) => pieces.map((p) => p[0]).join('')
+  const full = texts(bandPieces(live))
+  for (const want of ['Opus 5.5', 'ctx ', '5h ', '7d ', 'Bash', 'cache', '12m']) expect(full).toContain(want)
+  const narrow = texts(fitPieces(bandPieces(live), 40))
+  expect(narrow.length).toBeLessThanOrEqual(40)
+  expect(narrow.startsWith('Opus 5.5')).toBe(true)
+  expect(narrow.trimEnd().endsWith('\u2502')).toBe(false)
+  applyOptions({ show_limits: false, show_cache: false, show_tools: false })
+  const lean = texts(bandPieces(live))
+  expect(lean).not.toContain('5h ')
+  expect(lean).not.toContain('cache')
+  expect(lean).not.toContain('Bash')
+  applyOptions({})
+})
+
+test('the band stays out of the way when it is off or a question is being asked above the prompt', async () => {
+  applyOptions({ show_band: false })
+  const $: any = fake$()
+  expect(await bandTree($, { props: { hasSurvey: false, maxRows: 3, bodyColumns: 80 } })).toBe(null)
+  applyOptions({})
+  expect(await bandTree($, { props: { hasSurvey: true, maxRows: 3, bodyColumns: 80 } })).toBe(null)
+  expect(await bandTree($, { props: { hasSurvey: false, maxRows: 0, bodyColumns: 80 } })).toBe(null)
+})
+
+const BAND = {
+  plugin: 'dashlight',
+  component: 'AbovePrompt',
+  requestId: 'band',
+  viewport: { columns: 120, rows: 40 },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 3 }, view: {} },
+} as const
+
+test('the band mounts above the prompt and shows the live model and context', async ($, on) => {
+  mock.clock(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /ctx / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /model -/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('with the band switched off, the engine draws its own', { options: { show_band: false } }, async ($, on) => {
+  mock.clock(on)
+  on('ui.render', { plugin: 'dashlight' }, () => ({ type: 'Text', props: {}, children: ['drawn by Claude Code'] }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /ctx / })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('when the count pills no longer fit on one line the card makes room for the second', async () => {
+  applyOptions({})
+  const withCache = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  applyOptions({ show_cache: false })
+  const without = drawDeckImage(demoState(14), 14000, 50, 60, {}).rows
+  applyOptions({})
+  // five pills do not fit in 50 columns: one more row than four do
+  expect(withCache).toBeGreaterThan(without)
 })

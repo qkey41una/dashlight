@@ -2,7 +2,7 @@
 // asks for it). It draws the same view as the picture, with the same colours and switches, using
 // only Box and Text, so it works anywhere Claude Code does.
 import { COLORS, settings, hex } from './settings.js'
-import { shortSpan } from './deck-img.js'
+import { shortSpan, cachePill } from './deck-img.js'
 
 const C = COLORS
 
@@ -47,11 +47,16 @@ export function textRows(els, v, now) {
     if ((v.limits || []).length === 0) out.push(row([['limits   ', C.dim], ['- no plan limits reported yet', C.dim]]))
     for (const l of v.limits || []) {
       const reset = shortSpan(l.resetsInMs)
-      out.push(row([[l.label.padEnd(9), C.dim], [barText(l.pct / 100, 16), l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue], ['  ' + l.pct + '%' + (reset ? '  ' + reset : ''), C.text]]))
+      const runOut = f.forecast && l.outInMs ? shortSpan(l.outInMs) : ''
+      out.push(row([[l.label.padEnd(9), C.dim], [barText(l.pct / 100, 16), l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue], ['  ' + l.pct + '%' + (runOut ? '  out ' + runOut : reset ? '  ' + reset : ''), runOut ? C.amber : C.text]]))
     }
   }
+  const cache = f.cache ? cachePill(v.cache) : null
+  const cacheColor = cache ? (cache.tone === 'ok' ? C.green : cache.tone === 'warn' ? C.amber : C.dim) : C.dim
   if (f.env && v.env) {
-    out.push(row([['CLAUDE.md ', C.dim], [String(v.env.claudeMd), C.text, true], ['  rules ', C.dim], [String(v.env.rules), C.text, true], ['  MCP ', C.dim], [v.env.unreadable && v.env.mcp === 0 ? '?' : String(v.env.mcp), C.text, true], ['  hooks ', C.dim], [String(v.env.hooks), C.text, true]]))
+    out.push(row([['CLAUDE.md ', C.dim], [String(v.env.claudeMd), C.text, true], ['  rules ', C.dim], [String(v.env.rules), C.text, true], ['  MCP ', C.dim], [v.env.unreadable && v.env.mcp === 0 ? '?' : String(v.env.mcp), C.text, true], ['  hooks ', C.dim], [String(v.env.hooks), C.text, true], ...(cache ? [['  cache ', C.dim], [cache.n, cacheColor, true]] : [])]))
+  } else if (cache) {
+    out.push(row([['cache ', C.dim], [cache.n, cacheColor, true]]))
   }
   if (f.tools && v.tools && (v.tools.counts.length > 0 || v.tools.running.length > 0)) {
     const pieces = []

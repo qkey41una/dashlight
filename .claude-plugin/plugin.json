@@ -1,6 +1,6 @@
 {
   "name": "dashlight",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "dashlight: a live dashboard for Claude Code. Model, context, plan limits, tools, todos, agents and the markdown files Claude reads, in one panel",
   "license": "MIT",
   "author": {
@@ -61,6 +61,12 @@
       "description": "The name set with /rename or --name, or the title Claude Code generated, above the dashboard",
       "default": true
     },
+    "show_band": {
+      "type": "boolean",
+      "title": "Show the one-line band above the prompt",
+      "description": "Model, context, limits, tools and cache on one line above the prompt, even when the pane is closed. Turn it off if another status line already shows these",
+      "default": true
+    },
     "show_banner": {
       "type": "boolean",
       "title": "Show the CLAUDE CODE banner",
@@ -73,10 +79,22 @@
       "description": "The 5 hour and 7 day bars with their reset times",
       "default": true
     },
+    "show_forecast": {
+      "type": "boolean",
+      "title": "Show the limit forecast",
+      "description": "When the 5 hour limit will run out at the current pace, shown only when that is before it resets",
+      "default": true
+    },
     "show_config_counts": {
       "type": "boolean",
       "title": "Show CLAUDE.md, rules, MCP and hooks counts",
       "description": "Counted the same way claude-hud counts them",
+      "default": true
+    },
+    "show_cache": {
+      "type": "boolean",
+      "title": "Show the prompt cache",
+      "description": "Cache hit rate and how long until the cache goes cold",
       "default": true
     },
     "show_tools": {
@@ -113,6 +131,12 @@
       "type": "boolean",
       "title": "Show markdown files read",
       "description": "The .md files Claude read or saved",
+      "default": true
+    },
+    "show_trends": {
+      "type": "boolean",
+      "title": "Show trend lines",
+      "description": "Small lines for context and the 5 hour limit over the last hour",
       "default": true
     },
     "show_log": {
@@ -156,6 +180,22 @@
       "title": "Colour: warnings",
       "description": "A six digit hex such as #ffc24b. Empty uses the theme",
       "default": ""
+    },
+    "alert_context": {
+      "type": "number",
+      "title": "Alert when context passes (percent)",
+      "description": "Shows a message once when the context window passes this percent. 0 turns it off",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    "alert_limit": {
+      "type": "number",
+      "title": "Alert when a plan limit passes (percent)",
+      "description": "Shows a message once when the 5 hour or 7 day limit passes this percent. 0 turns it off",
+      "default": 90,
+      "min": 0,
+      "max": 100
     }
   }
 }

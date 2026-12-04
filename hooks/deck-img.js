@@ -99,6 +99,20 @@ export function shortSpan(ms) {
   return Math.floor(h / 24) + 'd'
 }
 
+// The prompt cache as a pill: hit rate, and how long it stays warm. Minutes, then "<1m" in the last
+// minute, so the picture does not need to redraw every second to keep it right.
+export function cachePill(cache) {
+  if (!cache) return null
+  const rate = cache.ratio === null ? '' : cache.ratio + '%'
+  const left = cache.warm ? (cache.leftMs < 60000 ? '<1m' : shortSpan(cache.leftMs)) : 'cold'
+  const tone = !cache.warm ? 'dim' : cache.leftMs < 60000 ? 'warn' : 'ok'
+  return { label: 'cache', n: (rate ? rate + ' ' : '') + left, tone }
+}
+
+function toneColor(tone) {
+  return tone === 'ok' ? C.green : tone === 'warn' ? C.amber : C.dim
+}
+
 // Place pills left to right, wrapping at the width, in at most `maxRows` rows. What does not fit
 // is replaced by a "+N" pill on the last row. Returns { placed: [{ item, x, row }], rows, hidden }.
 export function layoutPills(items, width, maxRows) {
@@ -174,34 +188,54 @@ function hudRows(view, now) {
       p: 0,
       h: 1,
       draw(img, x, y, w) {
+        // When it will run out at this pace, if that is before it resets, takes the place of the reset
+        const out = settings.features.forecast && l.outInMs ? shortSpan(l.outInMs) : ''
         const reset = shortSpan(l.resetsInMs)
-        const stat = l.pct + '%' + (reset ? '  ' + reset : '')
+        const stat = l.pct + '%' + (out ? '  out ' + out : reset ? '  ' + reset : '')
         text(img, l.label, x, y, C.dim)
         bar(img, x + 8 * CW, y + 7, Math.max(20, w - 8 * CW - textWidth(stat) - 10), 8, l.pct / 100, l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue)
-        text(img, stat, x + w - textWidth(stat), y, C.text)
+        text(img, stat, x + w - textWidth(stat), y, out ? C.amber : C.text, 1, Boolean(out))
       },
     })
   }
 
-  // Configuration counts, counted the way claude-hud counts them
+  // Configuration counts, counted the way claude-hud counts them, and the prompt cache beside them
+  const countItems = []
   if (view.env && settings.features.env) {
-    const items = [
+    countItems.push(
       { label: 'CLAUDE.md', n: String(view.env.claudeMd) },
       { label: 'rules', n: String(view.env.rules) },
       { label: 'MCP', n: view.env.unreadable && view.env.mcp === 0 ? '?' : String(view.env.mcp) },
       { label: 'hooks', n: String(view.env.hooks) },
-    ].map((it) => ({ ...it, text: it.label + ' ' + it.n }))
+    )
+  }
+  const cache = settings.features.cache ? cachePill(view.cache) : null
+  if (cache) countItems.push(cache)
+  if (countItems.length > 0) {
+    const items = countItems.map((it) => ({ ...it, text: it.label + ' ' + it.n }))
     rows.push({
       p: 1,
       h: 1,
       draw(img, x, y, w) {
-        pillFlow(img, x, y, w, items, (im, cx, cy, it) => {
-          const width = textWidth(it.text) + 16
-          roundRect(im, cx, cy, width, CH - 2, (CH - 2) / 2, { stroke: C.line, strokeAlpha: 0.9 })
-          text(im, it.label, cx + 8, cy - 1, C.dim)
-          text(im, ' ' + it.n, cx + 8 + it.label.length * CW, cy - 1, C.text, 1, true)
-          return width
-        })
+        pillFlow(
+          img,
+          x,
+          y,
+          w,
+          items,
+          (im, cx, cy, it) => {
+            const width = textWidth(it.text) + 16
+            roundRect(im, cx, cy, width, CH - 2, (CH - 2) / 2, { stroke: it.tone ? toneColor(it.tone) : C.line, strokeAlpha: it.tone ? 0.7 : 0.9 })
+            text(im, it.label, cx + 8, cy - 1, C.dim)
+            text(im, ' ' + it.n, cx + 8 + it.label.length * CW, cy - 1, it.tone ? toneColor(it.tone) : C.text, 1, true)
+            return width
+          },
+          2,
+        )
+      },
+      // One row, or two when the pills do not fit: the card makes room for the second
+      measure(w) {
+        return layoutPills(items, w, 2).rows
       },
     })
   }

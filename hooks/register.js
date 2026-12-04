@@ -27,6 +27,7 @@ import {
   refreshGit,
   layoutInfo,
   refreshTitle,
+  bandTree,
 } from './deck-live.js'
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -249,6 +250,18 @@ export function register(on, options) {
   on('session.append', { door: 'response' }, async ($, e, next) => {
     try {
       await onAppend($, e)
+    } catch (err) {
+      // display only
+    }
+    return next(e)
+  })
+
+  // The one-line band above the prompt: model, context, limits, tools, cache. A display only: when it
+  // is off, or a question is being asked there, the event passes through untouched.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    try {
+      const tree = await bandTree($, e)
+      if (tree !== null) return tree
     } catch (err) {
       // display only
     }

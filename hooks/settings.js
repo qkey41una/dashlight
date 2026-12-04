@@ -52,6 +52,10 @@ const COLOR_OPTIONS = {
 
 // Switches for each part of the dashboard. All on unless an option turns one off.
 export const FEATURE_OPTIONS = {
+  show_band: 'band',
+  show_cache: 'cache',
+  show_forecast: 'forecast',
+  show_trends: 'trends',
   show_session_name: 'session',
   show_banner: 'banner',
   show_limits: 'limits',
@@ -73,7 +77,8 @@ export const settings = {
   detected: 'image', // what auto resolved to for this terminal
   fps: 10,
   paneColumns: 64, // how wide the dashboard asks the side pane to be
-  features: { session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
+  alerts: { context: 85, limit: 90 }, // a toast when a figure crosses this percent; 0 turns it off
+  features: { band: true, cache: true, forecast: true, trends: true, session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
 }
 
 // "#d97757" or "d97757" to a number, or null when it is not six hex digits
@@ -98,6 +103,8 @@ export function applyOptions(options, claudeTheme) {
   settings.renderer = o.renderer === 'image' || o.renderer === 'text' ? o.renderer : 'auto'
   // Anything not given goes back to its default, so applying options twice gives the same result
   settings.fps = typeof o.fps === 'number' ? Math.max(1, Math.min(30, o.fps)) : 10
+  settings.alerts.context = typeof o.alert_context === 'number' ? Math.max(0, Math.min(100, Math.round(o.alert_context))) : 85
+  settings.alerts.limit = typeof o.alert_limit === 'number' ? Math.max(0, Math.min(100, Math.round(o.alert_limit))) : 90
   settings.paneColumns = typeof o.pane_columns === 'number' ? Math.max(40, Math.min(120, Math.round(o.pane_columns))) : 64
 
   Object.assign(COLORS, PALETTES[settings.theme])

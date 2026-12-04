@@ -1,7 +1,7 @@
 // The live agent dashboard: keeps the session's state, updates it from real events, turns it into
 // the plain "view" the picture draws (the demo builds the same view), and builds the pane.
 // Every function that takes `$` only reads or draws; none changes what a tool, turn or agent does.
-import { drawDeckImage } from './deck-img.js'
+import { drawDeckImage, cachePill, shortSpan } from './deck-img.js'
 import { textRows } from './deck-text.js'
 import { COLORS, settings, hex } from './settings.js'
 import { demoState, DEMO_SECONDS } from './deck-demo.js'
@@ -41,6 +41,10 @@ function freshState() {
     ctx: { pct: 0, tokens: 0, window: 0 },
     cost: null,
     limits: [],
+    cache: null,
+    cacheStats: { read: 0, creation: 0, input: 0 },
+    forecast: new Map(),
+    alertArmed: new Map(),
     tools: { counts: new Map(), running: new Map() },
     todos: null,
     docs: [],
@@ -321,7 +325,15 @@ export async function onTurnStep($, e) {
 export async function onStepDone($, e, result) {
   if (!result || !result.usage) return
   const tokens = (result.usage.input_tokens || 0) + (result.usage.output_tokens || 0)
-  if (e.agentId === undefined) return
+  if (e.agentId === undefined) {
+    // The main loop's cache use: of all the input, how much the cache served
+    const u = result.usage
+    state.cacheStats.read += u.cache_read_input_tokens || 0
+    state.cacheStats.creation += u.cache_creation_input_tokens || 0
+    state.cacheStats.input += u.input_tokens || 0
+    await touch($)
+    return
+  }
   const card = cardOf(e.agentId)
   if (card) {
     card.steps += 1
@@ -479,19 +491,85 @@ export async function onTurnComplete($, e) {
   }
 }
 
+// When a window will run out at the pace of the last half hour. Only when it has been watched for
+// at least five minutes and has risen by at least two points: at one decimal of resolution, two
+// close readings would give absurd numbers. Only when that beats the reset, else it says nothing new.
+export function forecastOut(samples, resetsInMs) {
+  if (samples.length < 2 || resetsInMs === null || resetsInMs === undefined) return null
+  const last = samples[samples.length - 1]
+  const recent = samples.filter((s) => last.t - s.t <= 30 * 60000)
+  const first = recent[0]
+  const span = last.t - first.t
+  const rise = last.pct - first.pct
+  if (span < 5 * 60000 || rise < 2) return null
+  const eta = (100 - last.pct) / (rise / span)
+  if (!(eta > 0) || eta >= resetsInMs) return null
+  return eta
+}
+
+// Remember each window's readings, starting over when the window resets (or its figure drops)
+function noteSamples(now, limit) {
+  let entry = state.forecast.get(limit.label)
+  const last = entry && entry.samples[entry.samples.length - 1]
+  if (!entry || entry.resetsAt !== limit.resetsAt || (last && limit.raw < last.pct - 0.01)) {
+    entry = { resetsAt: limit.resetsAt, samples: [] }
+    state.forecast.set(limit.label, entry)
+  }
+  const prev = entry.samples[entry.samples.length - 1]
+  if (!prev || now - prev.t >= 20000 || limit.raw !== prev.pct) entry.samples.push({ t: now, pct: limit.raw })
+  if (entry.samples.length > 60) entry.samples.shift()
+}
+
+// A message on the notification bar, one line per figure so a new one replaces the old
+function alertToast($, text, key) {
+  try {
+    $.ui.toast(text, { place: 'bar', key: 'dashlight-' + key, timeoutMs: 10000 })
+  } catch (err) {
+    // display only
+  }
+}
+
+// Say it once when a figure crosses its threshold; say it again only after the figure has dropped
+// five points below, so a value that hovers at the line does not repeat itself. A session that
+// starts already past the line says it once.
+function crossing(key, value, threshold) {
+  if (threshold <= 0) return false
+  const armed = state.alertArmed.get(key) !== false
+  if (value >= threshold && armed) {
+    state.alertArmed.set(key, false)
+    return true
+  }
+  if (value <= threshold - 5) state.alertArmed.set(key, true)
+  return false
+}
+
+function checkAlerts($) {
+  const a = settings.alerts
+  if (crossing('ctx', state.ctx.pct, a.context)) alertToast($, 'Context is ' + state.ctx.pct + '% full', 'ctx')
+  for (const l of state.limits) {
+    if (crossing('limit-' + l.label, l.pct, a.limit)) alertToast($, l.label + ' limit is ' + l.pct + '% used', 'limit-' + l.label)
+  }
+}
+
 export async function onMeasure($, e) {
+  const now = await $.clock.now()
   state.ctx = {
     pct: Math.round(Number(e.context.percent) || 0),
     tokens: e.context.tokens ?? 0,
     window: e.context.window ?? 0,
   }
   if (e.cost) state.cost = Number(e.cost.usd) || 0
+  // The prompt cache: whether it is warm and when it goes cold
+  if (e.promptCache) state.cache = { isWarm: e.promptCache.isWarm === true, expiresAt: e.promptCache.expiresAt, ttl: e.promptCache.ttl }
   // Every window the plan reports (5 hour, 7 day, spend), kept with its reset time
   state.limits = (e.rateLimits || []).slice(0, 3).map((l) => ({
     label: LIMIT_LABEL[l.kind] || String(l.kind).replace(/_/g, ' ').slice(0, 6),
     pct: Math.round(Number(l.percentUsed) || 0),
+    raw: Number(l.percentUsed) || 0,
     resetsAt: typeof l.resetsAt === 'string' ? l.resetsAt : null,
   }))
+  for (const l of state.limits) noteSamples(now, l)
+  checkAlerts($)
   await touch($)
 }
 
@@ -529,6 +607,16 @@ export async function onAppend($, e) {
 
 // ---------------------------------------------------------------- the view
 
+// The prompt cache: its hit rate over the main loop's responses, and how long it stays warm
+function cacheView(st, now) {
+  const s = st.cacheStats
+  const total = s.read + s.creation + s.input
+  const ratio = total > 0 ? Math.round((s.read / total) * 100) : null
+  if (!st.cache && ratio === null) return null
+  const left = st.cache && st.cache.isWarm && Number.isFinite(st.cache.expiresAt) ? st.cache.expiresAt - now : null
+  return { ratio, warm: left !== null && left > 0, leftMs: left !== null && left > 0 ? left : null }
+}
+
 // The plain structure the picture draws. The demo's state is already in this shape.
 export function viewOf(st, now) {
   const wall = wallNow()
@@ -553,11 +641,14 @@ export function viewOf(st, now) {
     switched,
     ctx: st.ctx,
     cost: st.cost,
-    limits: st.limits.map((l) => ({
-      label: l.label,
-      pct: l.pct,
-      resetsInMs: l.resetsAt !== null && wall !== null && Number.isFinite(Date.parse(l.resetsAt)) ? Date.parse(l.resetsAt) - wall : null,
-    })),
+    limits: st.limits.map((l) => {
+      const resetsInMs = l.resetsAt !== null && wall !== null && Number.isFinite(Date.parse(l.resetsAt)) ? Date.parse(l.resetsAt) - wall : null
+      const entry = st.forecast.get(l.label)
+      // Only the 5 hour window gets a forecast: one session's pace says little about a week
+      const outInMs = l.label === '5h' && entry ? forecastOut(entry.samples, resetsInMs) : null
+      return { label: l.label, pct: l.pct, resetsInMs, outInMs }
+    }),
+    cache: cacheView(st, now),
     env: st.env,
     tools: { counts, running: Array.from(st.tools.running.values()).sort((a, b) => a.at - b.at) },
     todos: st.todos,
@@ -773,4 +864,76 @@ export function layoutInfo() {
     'asked for ' + settings.paneColumns + ' columns (pane_columns); the pane may give less',
   ]
   return lines.join('\n')
+}
+
+// ---------------------------------------------------------------- the band above the prompt
+
+// What the one-line band says, most important first: [text, colour, bold] pieces. Always built from
+// the live session, so a demo running in the pane never puts made-up numbers in the band.
+export function bandPieces(v) {
+  const C = COLORS
+  const pieces = []
+  const f = settings.features
+  const sep = () => pieces.push([' \u2502 ', C.dim])
+  pieces.push([v.model || 'model -', v.model ? C.orange : C.dim, true])
+  if (v.effort) pieces.push([' ' + v.effort, C.dim])
+  sep()
+  const ctxColor = v.ctx.pct > 80 ? C.red : v.ctx.pct > 60 ? C.amber : C.green
+  pieces.push(['ctx ', C.dim], [v.ctx.pct + '%', ctxColor, true])
+  if (f.limits) {
+    for (const l of v.limits || []) {
+      sep()
+      const out = f.forecast && l.outInMs ? shortSpan(l.outInMs) : ''
+      const reset = shortSpan(l.resetsInMs)
+      pieces.push([l.label + ' ', C.dim], [l.pct + '%', l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue, true])
+      if (out) pieces.push([' out ' + out, C.amber, true])
+      else if (reset) pieces.push([' ' + reset, C.dim])
+    }
+  }
+  if (f.tools && v.tools) {
+    const running = v.tools.running[0]
+    const shown = v.tools.counts.slice(0, 3)
+    if (running || shown.length > 0) sep()
+    if (running) pieces.push(['\u25d0 ' + running.name + ' ', C.orange])
+    for (const t of shown) pieces.push([(t.fail > 0 && t.ok === 0 ? '\u2717' : '\u2713') + t.name + '\u00d7' + (t.ok + t.fail) + ' ', t.fail > 0 && t.ok === 0 ? C.red : C.green])
+  }
+  const cache = f.cache ? cachePill(v.cache) : null
+  if (cache) {
+    sep()
+    pieces.push(['cache ', C.dim], [cache.n, cache.tone === 'ok' ? C.green : cache.tone === 'warn' ? C.amber : C.dim, true])
+  }
+  if (v.elapsedMs !== null && v.elapsedMs !== undefined) {
+    sep()
+    pieces.push([shortSpan(v.elapsedMs), C.soft])
+  }
+  return pieces
+}
+
+// Keep whole pieces from the start until the next one would pass the width
+export function fitPieces(pieces, cols) {
+  const out = []
+  let used = 0
+  for (const p of pieces) {
+    if (used + p[0].length > cols) break
+    out.push(p)
+    used += p[0].length
+  }
+  // Do not end on a separator
+  while (out.length > 0 && out[out.length - 1][0] === ' \u2502 ') out.pop()
+  return out
+}
+
+// The band: one row above the prompt, or nothing (null) when it is switched off, a question is
+// being asked there, or there is no room
+export async function bandTree($, e) {
+  if (!settings.features.band || e.props.hasSurvey || e.props.maxRows < 1) return null
+  const { Box, Text } = $.ui.resolve(e)
+  const now = await $.clock.now()
+  const cols = Math.max(20, e.props.bodyColumns - 1)
+  const pieces = fitPieces(bandPieces(viewOf(state, now)), cols)
+  return Box({
+    key: 'dashlight-band',
+    flexDirection: 'row',
+    children: pieces.map(([t, color, bold], i) => Text({ key: 'b' + i, color: hex(color), bold: bold === true, children: [t] })),
+  })
 }
