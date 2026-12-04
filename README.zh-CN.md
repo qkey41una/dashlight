@@ -5,12 +5,18 @@
 Claude Code 的实时仪表盘，放在侧边面板里。它显示 claude-hud 有的那些数字，再加上数字背后的 agent、工具和文件，画成一张真正的图片：柔和的卡片、沿虚线移动的圆点、透明背景，终端本身的背景会透出来。
 
 <p align="center">
-  <img src="docs/preview-dark.png" alt="深色终端里的 dashlight" width="420">
-  &nbsp;
-  <img src="docs/preview-light.png" alt="浅色终端里的 dashlight" width="420">
+  <img src="docs/demo.gif" alt="dashlight 运行内置演示：用量仪表、本轮、工具、权限检查、顾问、子 agent 和读取的文件" width="460">
 </p>
 
-<sub>两张图都是内置 `/deck-demo` 演示的渲染结果（右上角标着 DEMO），不是真实会话。</sub>
+<sub>内置 `/deck-demo` 的 34 秒演示，循环播放。除了框里的内容，什么都不会动：这是有意的（见"需要知道的"）。</sub>
+
+<p align="center">
+  <img src="docs/preview-dark.png" alt="深色终端里的 dashlight" width="330">
+  &nbsp;&nbsp;
+  <img src="docs/preview-light.png" alt="浅色终端里的 dashlight" width="330">
+</p>
+
+<sub>同一个忙碌时刻，在深色和浅色终端里的样子。这些图都是用演示渲染出来的，不是真实会话。</sub>
 
 它只观察。每个 hook 都先放行事件、事后再记录，显示部分出错会被吞掉，所以 dashlight 不会改变任何工具、回合或 agent 的行为。
 
@@ -113,6 +119,7 @@ claude --plugin-dir /path/to/dashlight
 - `hooks/` mod 本体：设置、绘制、PNG 编码器、实时状态、文字版。
 - `skills/dashboard-guide/` 向 Claude 解释这个仪表盘的 skill。
 - `tools/gen-font.py` 从 Maple Mono（SIL OFL）重新生成点阵字体数据。
+- `tools/make-media.sh` 用内置演示重新生成 `docs/demo.gif` 和两张静态图（需要 node 和 ffmpeg）；改了设计之后运行一次。
 - `tests/` 用 `claude plugin test` 运行；`tools/smoke.sh` 在真实的 Claude Code 里加载一次插件。测试里包含六个固定场景的像素指纹，画面一变测试就会失败：先在 `/deck-demo` 里看过效果，再运行 `tools/golden.sh` 采集新指纹。
 
 ## 许可

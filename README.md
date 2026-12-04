@@ -5,12 +5,18 @@
 A live dashboard for Claude Code, in a side pane. It shows what claude-hud shows, plus the agents, tools and files behind the numbers, drawn as a real picture: soft cards, round dots that travel along dashed links, and a transparent background so your terminal shows through.
 
 <p align="center">
-  <img src="docs/preview-dark.png" alt="dashlight on a dark terminal" width="420">
-  &nbsp;
-  <img src="docs/preview-light.png" alt="dashlight on a light terminal" width="420">
+  <img src="docs/demo.gif" alt="dashlight running the built-in demo: usage gauges, the turn, tools, permission checks, the advisor, subagents and the files read" width="460">
 </p>
 
-<sub>Both pictures are rendered from the built-in `/deck-demo` run (marked DEMO), not from a real session.</sub>
+<sub>The built-in `/deck-demo` run, 34 seconds, as it loops. Nothing moves except what is inside the boxes: that is deliberate (see "Good to know").</sub>
+
+<p align="center">
+  <img src="docs/preview-dark.png" alt="dashlight on a dark terminal" width="330">
+  &nbsp;&nbsp;
+  <img src="docs/preview-light.png" alt="dashlight on a light terminal" width="330">
+</p>
+
+<sub>The same busy moment on a dark and on a light terminal. All of these are rendered from the demo, not from a real session.</sub>
 
 It only watches. Every hook lets the event through first and records it afterwards, and a failure in the display is swallowed, so dashlight cannot change what a tool, a turn or an agent does.
 
@@ -113,6 +119,7 @@ In `/config`, under the plugin's name. A change applies in a new session, or aft
 - `hooks/` the mod: settings, drawing, PNG encoder, live state, the text version.
 - `skills/dashboard-guide/` a skill that explains the dashboard to Claude.
 - `tools/gen-font.py` regenerates the bitmap font data from Maple Mono (SIL OFL).
+- `tools/make-media.sh` rebuilds `docs/demo.gif` and the two stills from the built-in demo (needs node and ffmpeg); run it after a design change.
 - `tests/` run with `claude plugin test`; `tools/smoke.sh` loads the plugin in a real Claude Code. The tests include a pixel fingerprint of six fixed scenes, so a change to the picture fails them: look at the result in `/deck-demo`, then run `tools/golden.sh` to take the new fingerprints.
 
 ## License
