@@ -2,7 +2,7 @@
 // asks for it). It draws the same view as the picture, with the same colours and switches, using
 // only Box and Text, so it works anywhere Claude Code does.
 import { COLORS, settings, hex } from './settings.js'
-import { shortSpan, cachePill, trendScale, turnPieces, money } from './deck-img.js'
+import { shortSpan, cachePill, trendScale, turnPieces, money, groupColor, MIX_LABEL } from './deck-img.js'
 
 const C = COLORS
 
@@ -69,6 +69,15 @@ export function textRows(els, v, now) {
     for (const t of v.tools.running.slice(0, 2)) pieces.push(['◐ ' + t.name + (t.detail ? ' ' + t.detail : '') + '  ', C.orange])
     for (const t of v.tools.counts) pieces.push([(t.fail > 0 && t.ok === 0 ? '✗ ' : '✓ ') + t.name + ' ×' + (t.ok + t.fail) + '  ', t.fail > 0 && t.ok === 0 ? C.red : C.green])
     out.push(row(pieces))
+  }
+  if (f.breakdown && v.breakdown) {
+    const b = v.breakdown
+    const cells = 24
+    const bar = []
+    for (const s of b.segs) bar.push([('\u2588').repeat(Math.max(1, Math.round(s.frac * cells))), groupColor(s.id)])
+    const kilo = (n) => (n >= 1000000 ? Math.round(n / 100000) / 10 + 'M' : Math.round(n / 1000) + 'k')
+    const top = [...b.segs].sort((p, q) => q.tokens - p.tokens).slice(0, 3).map((s) => [' ' + MIX_LABEL[s.id] + ' ' + kilo(s.tokens), groupColor(s.id)])
+    out.push(row([['window ', C.dim], ...bar, ...top]))
   }
   if (f.receipt && v.receipt) {
     const p = turnPieces(v.receipt, v.changes)

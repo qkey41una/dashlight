@@ -58,7 +58,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -1267,4 +1267,86 @@ test('the cost is always an estimate: shown with a ~, and hidden by its switch',
   expect(textRows({ Box: el('Box'), Text: el('Text') }, demoState(14), 14000).map(flat).join('\n')).not.toContain('$')
   applyOptions({})
   expect(textRows({ Box: el('Box'), Text: el('Text') }, demoState(14), 14000).map(flat).join('\n')).toContain('~$')
+})
+
+const crumbs = (rows: any[]) => ({ context: { window: 200000, percent: 20, tokens: 40000, breakdown: { categories: rows, rawMaxTokens: 200000, maxTokens: 200000 } } })
+
+test('the context breakdown groups the engine\'s rows, leaves out what is not loaded, and asks for the local estimate', async () => {
+  resetDeck()
+  let asked: any = null
+  const $ = fake$({
+    session: {
+      usage: async (args: any) => {
+        asked = args
+        return crumbs([
+          { id: 'system_prompt', name: 'System prompt', tokens: 3000, kind: 'used', isDeferred: false },
+          { id: 'system_tools', name: 'System tools', tokens: 11000, kind: 'used', isDeferred: false },
+          { id: 'mcp_tools', name: 'MCP tools', tokens: 9000, kind: 'used', isDeferred: false },
+          { id: 'mcp_tools_deferred', name: 'MCP tools (deferred)', tokens: 50000, kind: 'deferred', isDeferred: true },
+          { id: 'memory_files', name: 'Memory files', tokens: 6000, kind: 'used', isDeferred: false },
+          { id: 'messages', name: 'Messages', tokens: 12000, kind: 'used', isDeferred: false },
+          { id: 'free_space', name: 'Free space', tokens: 120000, kind: 'free', isDeferred: false },
+          { id: 'autocompact_buffer', name: 'Autocompact buffer', tokens: 33000, kind: 'buffer', isDeferred: false },
+          { name: 'Something new', tokens: 1000, kind: 'used', isDeferred: false },
+        ])
+      },
+    },
+  })
+  await refreshBreakdown($, 1000)
+  // "full" would count through the token API, a request of its own: never asked for
+  expect(asked).toEqual({ breakdown: 'summary' })
+  const b = snapshot(2000).breakdown
+  expect(b.segs.map((s: any) => s.id)).toEqual(['system', 'mcp', 'memory', 'messages', 'buffer'])
+  const by = (id: string) => b.segs.find((s: any) => s.id === id)
+  expect(by('system').tokens).toBe(15000) // the row this build does not know lands here too
+  expect(by('mcp').tokens).toBe(9000) // the deferred 50k is not in the window
+  expect(by('buffer').tokens).toBe(33000)
+  expect(Math.round(by('messages').frac * 1000)).toBe(60) // 12k of 200k
+})
+
+test('the breakdown is read at most every 20 seconds, keeps the last reading on failure, and has a switch', async () => {
+  applyOptions({})
+  resetDeck()
+  let calls = 0
+  let fail = false
+  const $ = fake$({
+    session: {
+      usage: async () => {
+        calls++
+        if (fail) throw new Error('gone')
+        return crumbs([{ id: 'messages', name: 'Messages', tokens: 5000, kind: 'used', isDeferred: false }])
+      },
+    },
+  })
+  await refreshBreakdown($, 1000)
+  await refreshBreakdown($, 5000)
+  expect(calls).toBe(1)
+  fail = true
+  await refreshBreakdown($, 30000)
+  expect(calls).toBe(2)
+  expect(snapshot(31000).breakdown.segs[0].tokens).toBe(5000) // the last reading stays
+  applyOptions({ show_breakdown: false })
+  resetDeck()
+  await refreshBreakdown($, 100000)
+  expect(calls).toBe(2) // switched off: nothing asked
+  expect(snapshot(100000).breakdown).toBe(null)
+  applyOptions({})
+  // nothing from an engine that sends no breakdown
+  resetDeck()
+  const $2 = fake$({ session: { usage: async () => ({ context: { window: 1, percent: 1 } }) } })
+  await refreshBreakdown($2, 1000)
+  expect(snapshot(1000).breakdown).toBe(null)
+})
+
+test('the window bar is drawn, switchable, and the text version names the groups', async () => {
+  applyOptions({})
+  const on = drawDeckImage(demoState(14), 14000, 64, 60, {})
+  applyOptions({ show_breakdown: false })
+  const off = drawDeckImage(demoState(14), 14000, 64, 60, {})
+  applyOptions({})
+  expect(on.rows).toBeGreaterThan(off.rows)
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const text = textRows({ Box: el('Box'), Text: el('Text') }, demoState(14), 14000).map(flat).join('\n')
+  expect(text).toMatch(/window .*messages \d+k/)
 })

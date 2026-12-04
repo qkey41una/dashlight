@@ -24,6 +24,7 @@ let lastEventAt = 0
 let busy = false
 let slowTimer = null
 let toolSeq = 0
+let breakdownQueued = false
 
 // A call that may return a promise: one that rejects must not go unhandled
 function quiet(p) {
@@ -57,6 +58,8 @@ function freshState() {
     alertArmed: new Map(),
     trends: { ctx: [], limit5: [] },
     changes: { added: 0, removed: 0, files: new Set() },
+    breakdown: null,
+    breakdownAt: 0,
     gate: [],
     receipt: null,
     tools: { counts: new Map(), running: new Map() },
@@ -646,6 +649,51 @@ function checkAlerts($) {
   }
 }
 
+// What /context lists, as five groups for the picture. The groups, not the engine's own rows, so a row
+// this build does not know still lands somewhere sensible.
+const MIX_GROUPS = ['system', 'mcp', 'memory', 'messages', 'buffer']
+function mixGroup(cat) {
+  const id = cat.id || ''
+  const name = String(cat.name || '').toLowerCase()
+  if (cat.kind === 'free' || id === 'free_space') return null
+  if (cat.kind === 'buffer' || /buffer/.test(id) || /buffer/.test(name)) return 'buffer'
+  if (/^mcp/.test(id) || /mcp/.test(name)) return 'mcp'
+  if (id === 'memory_files' || /memory/.test(name)) return 'memory'
+  if (id === 'messages' || /message/.test(name)) return 'messages'
+  return 'system' // system prompt, built-in tools, skills, custom agents
+}
+
+// Read the breakdown at most every 20 seconds. "summary" estimates locally, with no API call; the
+// engine's `full` counts through the token API and costs a request, so it is never asked for.
+export async function refreshBreakdown($, now) {
+  if (!settings.features.breakdown) return
+  if (state.breakdownAt && now - state.breakdownAt < 20000) return
+  state.breakdownAt = now
+  try {
+    const usage = await $.session.usage({ breakdown: 'summary' })
+    const b = usage && usage.context && usage.context.breakdown
+    if (!b || !Array.isArray(b.categories) || !(b.rawMaxTokens > 0 || b.maxTokens > 0)) return
+    const groups = {}
+    for (const c of b.categories) {
+      if (c.isDeferred || c.kind === 'deferred') continue // loaded on demand, not in the window yet
+      const g = mixGroup(c)
+      if (g) groups[g] = (groups[g] || 0) + Math.max(0, Number(c.tokens) || 0)
+    }
+    state.breakdown = { groups, max: b.rawMaxTokens || b.maxTokens, at: now }
+    await touch($)
+  } catch (err) {
+    // display only: keep the last reading
+  }
+}
+
+// The groups in a fixed order, each with its share of the window; null with nothing read yet
+function breakdownView(st) {
+  const b = st.breakdown
+  if (!b) return null
+  const segs = MIX_GROUPS.filter((g) => b.groups[g] > 0).map((g) => ({ id: g, tokens: b.groups[g], frac: b.groups[g] / b.max }))
+  return segs.length ? { segs, max: b.max } : null
+}
+
 export async function onMeasure($, e) {
   const now = await $.clock.now()
   if (e.context) {
@@ -672,6 +720,12 @@ export async function onMeasure($, e) {
   const five = state.limits.find((x) => x.label === '5h')
   if (five) noteTrend(state.trends.limit5, now, five.raw)
   checkAlerts($)
+  // Read the breakdown a moment later, outside this event: asking the session for its usage from inside
+  // its own measure event could re-enter it
+  if (settings.features.breakdown && !breakdownQueued && (!state.breakdownAt || now - state.breakdownAt >= 20000)) {
+    breakdownQueued = true
+    $.clock.after(30, () => quiet(refreshBreakdown($, now).finally(() => (breakdownQueued = false))))
+  }
   await touch($)
 }
 
@@ -810,6 +864,7 @@ export function viewOf(st, now) {
     }),
     cache: cacheView(st, now),
     trends: trendsView(st, now),
+    breakdown: breakdownView(st),
     changes: changesView(st),
     gate: gateView(st),
     receipt: receiptView(st, now),

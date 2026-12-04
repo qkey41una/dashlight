@@ -55,6 +55,41 @@ function gauge(img, x, y, w, frac, color) {
 // "153k/1M": tokens in thousands, a million-token window as 1M
 const kilo = (n) => (n >= 1000000 ? Math.round(n / 100000) / 10 + 'M' : Math.round(n / 1000) + 'k')
 
+// The colours and names of the context groups, in the order /context lists them
+export const MIX_LABEL = { system: 'system', mcp: 'mcp', memory: 'memory', messages: 'messages', buffer: 'buffer' }
+export const groupColor = (id) => ({ system: C.soft, mcp: C.purple, memory: C.amber, messages: C.orange, buffer: C.dim }[id] || C.soft)
+
+// What fills the window, as one segmented bar (what the engine's /context lists as rows) with the
+// biggest few named under it. The buffer the engine keeps back for compaction sits at the right end.
+function mixRow(img, x, y, w, b) {
+  const bx = x + 8 * CW
+  const bw = w - 8 * CW
+  text(img, 'window', x, y, C.dim)
+  const h = 10
+  const by = y + 6
+  roundRect(img, bx, by, bw, h, h / 2, { fill: C.track })
+  let cx = bx
+  const drawSeg = (s, atRight) => {
+    const sw = Math.max(3, Math.round(s.frac * bw)) - 1
+    const sx = atRight ? bx + bw - sw : cx
+    roundRect(img, sx, by, sw, h, Math.min(3, sw / 2), { fill: groupColor(s.id), fillAlpha: s.id === 'buffer' ? 0.35 : 0.92 })
+    if (!atRight) cx += sw + 1
+  }
+  for (const s of b.segs) if (s.id !== 'buffer') drawSeg(s, false)
+  const buf = b.segs.find((s) => s.id === 'buffer')
+  if (buf) drawSeg(buf, true)
+  // the legend: the biggest groups first, as many as fit
+  let lx = bx
+  const ly = y + CH
+  for (const s of [...b.segs].sort((p, q) => q.tokens - p.tokens)) {
+    const t = MIX_LABEL[s.id] + ' ' + kilo(s.tokens)
+    if (lx + 14 + textWidth(t) > x + w) break
+    disc(img, lx + 4, ly + CH / 2 - 1, 3.5, groupColor(s.id), s.id === 'buffer' ? 0.5 : 1)
+    text(img, t, lx + 12, ly, C.soft)
+    lx += 12 + textWidth(t) + 12
+  }
+}
+
 // One meter: label, gauge, an optional trend line, then two right-aligned columns (the figure, and what
 // goes with it) so the numbers of every row stand in line
 const PCT_W = 4 * CW
@@ -294,6 +329,18 @@ function hudRows(view, now) {
           trend: trendFor(l.label),
           reserveSpark: hasTrends,
         })
+      },
+    })
+  }
+
+  // What fills the window
+  if (settings.features.breakdown && view.breakdown) {
+    rows.push({
+      g: 'usage',
+      p: 1,
+      h: 2,
+      draw(img, x, y, w) {
+        mixRow(img, x, y, w, view.breakdown)
       },
     })
   }

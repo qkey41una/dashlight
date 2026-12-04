@@ -5,6 +5,18 @@ export const DEMO_SECONDS = 34
 const clamp01 = (x) => Math.max(0, Math.min(1, x))
 const between = (t, a, b) => t >= a && t < b
 
+// What fills the window as the conversation grows: the fixed parts stay, the messages take the rest
+function demoBreakdown(ctx) {
+  const max = 200000
+  const used = Math.round(ctx * max)
+  const system = 14000
+  const mcp = 9000
+  const memory = 6000
+  const messages = Math.max(1000, used - system - mcp - memory)
+  const mk = (id, tokens) => ({ id, tokens, frac: tokens / max })
+  return { segs: [mk('system', system), mk('mcp', mcp), mk('memory', memory), mk('messages', messages), mk('buffer', 33000)], max }
+}
+
 // What the demo's turn has done by second t: the prompt lands at 1s, the run ends at 28s
 const TURN_START = 1
 const TURN_END = 28
@@ -89,6 +101,7 @@ export function demoState(t) {
     changes: demoChanges(t),
     gate: demoGate(t),
     receipt: demoReceipt(t, cost),
+    breakdown: demoBreakdown(ctx),
     cache: { ratio: 94, warm: true, leftMs: (4 * 60 - (t % 30) * 8) * 1000 },
     env: { claudeMd: 2, rules: 3, mcp: 4, hooks: 16, unreadable: false },
     tools: {
