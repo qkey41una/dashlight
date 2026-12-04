@@ -1,6 +1,6 @@
 {
   "name": "dashlight",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "dashlight: a live dashboard for Claude Code. Model, context, plan limits, tools, todos, agents and the markdown files Claude reads, in one panel",
   "license": "MIT",
   "author": {
@@ -54,6 +54,12 @@
       "default": 64,
       "min": 40,
       "max": 120
+    },
+    "show_session_name": {
+      "type": "boolean",
+      "title": "Show the session name",
+      "description": "The name set with /rename or --name, or the title Claude Code generated, above the dashboard",
+      "default": true
     },
     "show_banner": {
       "type": "boolean",

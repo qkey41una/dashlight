@@ -25,6 +25,7 @@ import {
   setEnv,
   refreshGit,
   layoutInfo,
+  refreshTitle,
 } from './deck-live.js'
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -122,6 +123,7 @@ export function register(on, options) {
       await setSession($, workDir)
       // Delayed work must not leave an unhandled rejection behind
       $.clock.after(150, () => loadEnv($).catch(() => {}))
+      $.clock.after(400, () => refreshTitle($).catch(() => {}))
     } catch (err) {
       // display only
     }
@@ -134,6 +136,7 @@ export function register(on, options) {
   on('command.run', { command: 'deck' }, async ($) => {
     stopDemo($)
     $.clock.after(20, () => loadEnv($).catch(() => {}))
+    $.clock.after(40, () => refreshTitle($).catch(() => {}))
     await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: settings.paneColumns, ...paneOptions() })
     return {}
   })
@@ -219,7 +222,11 @@ export function register(on, options) {
     const done = await next(e)
     try {
       await onTurnComplete($, e)
-      if (e.agentId === undefined) $.clock.after(50, () => refreshGit($, workDir).catch(() => {}))
+      if (e.agentId === undefined) {
+        $.clock.after(50, () => refreshGit($, workDir).catch(() => {}))
+        // The generated title appears after the first prompt, and /rename can change it any time
+        $.clock.after(80, () => refreshTitle($).catch(() => {}))
+      }
     } catch (err) {
       // display only
     }

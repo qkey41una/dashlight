@@ -34,6 +34,7 @@ function freshState() {
     branch: '',
     dirty: false,
     startedAt: null,
+    sessionName: '',
     switches: [],
     env: null,
     ctx: { pct: 0, tokens: 0, window: 0 },
@@ -190,7 +191,15 @@ function wallNow() {
 // ---------------------------------------------------------------- session facts
 
 export async function setSession($, cwd) {
+  // When the session truly began (a resumed session counts from its first launch), in the same
+  // milliseconds as $.clock.now(); this module's own start only if the engine does not say
   state.startedAt = await $.clock.now()
+  try {
+    const usage = await $.session.usage()
+    if (usage && Number.isFinite(usage.startedAt) && usage.startedAt > 0) state.startedAt = usage.startedAt
+  } catch (err) {
+    // keep the fallback
+  }
   const parts = String(cwd).split('/').filter((p) => p !== '')
   state.project = parts.length > 0 ? parts[parts.length - 1] : ''
 }
@@ -224,6 +233,46 @@ export async function refreshGit($, cwd) {
     await touch($)
   } catch (err) {
     // display only
+  }
+}
+
+// The session's name, as Claude Code keeps it in the transcript: a name set with /rename or --name
+// ("custom-title") beats the title it generated ("ai-title"). Newest entry of each kind wins.
+export function findTitle(text) {
+  let generated = ''
+  const lines = String(text).split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]
+    const isCustom = line.includes('"type":"custom-title"')
+    if (!isCustom && !(generated === '' && line.includes('"type":"ai-title"'))) continue
+    try {
+      const o = JSON.parse(line)
+      if (isCustom && typeof o.customTitle === 'string' && o.customTitle.trim() !== '') return clean(o.customTitle, 80)
+      if (!isCustom && typeof o.aiTitle === 'string' && o.aiTitle.trim() !== '') generated = clean(o.aiTitle, 80)
+    } catch (err) {
+      // a line cut in half at the edge of what was read
+    }
+  }
+  return generated
+}
+
+// Read the title from the end of the transcript, then from its start (the generated title is
+// written early, and repeated). A long transcript is never read whole.
+export async function refreshTitle($) {
+  try {
+    const info = await $.session.info()
+    const path = info && info.transcriptPath
+    if (!path) return
+    const size = (await $.fs.stat(path)).size
+    const CHUNK = 1048576
+    let name = findTitle(await $.fs.read(path, { offset: Math.max(0, size - CHUNK), length: Math.min(size, CHUNK) }))
+    if (name === '' && size > CHUNK) name = findTitle(await $.fs.read(path, { offset: 0, length: CHUNK }))
+    if (name !== '' && name !== state.sessionName) {
+      state.sessionName = name
+      await touch($)
+    }
+  } catch (err) {
+    // no name is shown; nothing else is affected
   }
 }
 
@@ -489,6 +538,7 @@ export function viewOf(st, now) {
     project: st.project,
     branch: st.branch,
     dirty: st.dirty,
+    sessionName: st.sessionName,
     elapsedMs: st.startedAt === null ? null : now - st.startedAt,
     switched,
     ctx: st.ctx,
@@ -647,6 +697,12 @@ function logLines(Box, Text, lines) {
   )
 }
 
+// The session's name, above the picture: plain text, so Chinese and other scripts show
+function titleRow(Box, Text, v) {
+  if (!settings.features.session || !v.sessionName) return []
+  return [Box({ key: 'title', flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(COLORS.orange), children: ['\u25cf'] }), Text({ wrap: 'truncate-end', bold: true, children: [v.sessionName] })] })]
+}
+
 function promptLine(Box, Text, v) {
   if (v.prompt === '') return []
   return [Box({ key: 'prompt', flexDirection: 'row', children: [Text({ dimColor: true, children: ['> '] }), Text({ wrap: 'truncate-end', children: [v.prompt] })] })]
@@ -674,11 +730,11 @@ export async function paneTree($, e) {
     const rows = textRows({ Box, Text }, v, now)
     const room = Math.max(0, Math.min(8, bodyRows - rows.length - 2))
     const lines = settings.features.log && room > 0 ? v.log.slice(-room) : []
-    return Box({ flexDirection: 'column', children: [...rows, ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)] })
+    return Box({ flexDirection: 'column', children: [...titleRow(Box, Text, v), ...rows, ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)] })
   }
 
   const textRowsWanted = settings.features.log ? Math.max(3, Math.min(9, Math.floor(bodyRows * 0.22))) : 1
-  const avail = Math.max(5, Math.min(250, bodyRows - textRowsWanted - 1))
+  const avail = Math.max(5, Math.min(250, bodyRows - textRowsWanted - 1 - (settings.features.session && v.sessionName ? 1 : 0)))
   const frame = frameSource(v, now, cols, avail)
   const rasterRows = Math.max(1, frame.rows)
   view = { cols, rasterRows, avail }
@@ -690,7 +746,7 @@ export async function paneTree($, e) {
   const lines = room > 0 ? v.log.slice(-room) : []
   return Box({
     flexDirection: 'column',
-    children: [Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)],
+    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)],
   })
 }
 

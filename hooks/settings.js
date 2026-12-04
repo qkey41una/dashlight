@@ -52,6 +52,7 @@ const COLOR_OPTIONS = {
 
 // Switches for each part of the dashboard. All on unless an option turns one off.
 export const FEATURE_OPTIONS = {
+  show_session_name: 'session',
   show_banner: 'banner',
   show_limits: 'limits',
   show_config_counts: 'env',
@@ -72,7 +73,7 @@ export const settings = {
   detected: 'image', // what auto resolved to for this terminal
   fps: 10,
   paneColumns: 64, // how wide the dashboard asks the side pane to be
-  features: { banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
+  features: { session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
 }
 
 // "#d97757" or "d97757" to a number, or null when it is not six hex digits

@@ -16,14 +16,14 @@ A Claude Code mod that draws a live dashboard in a pane. It only watches: it nev
 
 ## What it shows
 
-- Model and version, effort, project, git branch (`*` when the tree has changes), session time and cost. A model switch is shown for 40 seconds.
+- The session name above the picture, then model and version, effort, project, git branch (`*` when the tree has changes), how long the session has run, and cost. A model switch is shown for 40 seconds.
 - Context, and every plan limit the session reports (5 hour, 7 day) with the time until it resets. With no limits reported it says so.
 - Counts of CLAUDE.md files, rules, MCP servers and hooks, counted from the same files and by the same rules as claude-hud.
 - Tool tallies for the main loop (`Bash ×17`, failures apart), the tool running now, and todo progress.
 - The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
 - The advisor, the main session and each subagent, with dots travelling along the links.
 
-It cannot show a session name, because Claude Code does not pass one to mods. The advisor's replies are encrypted, so only the count and timing show; the three consult moments are inferred and say so.
+The session name is read from the transcript (a `/rename` or `--name` name, else the generated title); it can take a prompt or two to appear. The advisor's replies are encrypted, so only the count and timing show; the three consult moments are inferred and say so.
 
 ## Settings
 

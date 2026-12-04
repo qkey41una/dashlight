@@ -30,14 +30,15 @@ claude --plugin-dir /path/to/this-folder
 
 ## What it shows
 
-- Model and version, effort, project, git branch (with `*` when there are changes), session time, cost. A model switch is shown for 40 seconds and logged.
+- The session's name (what you set with `/rename` or `--name`, otherwise the title Claude Code generated), above the picture so any script shows.
+- Model and version, effort, project, git branch (with `*` when there are changes), how long the session has run (a resumed session counts from its first launch), cost. A model switch is shown for 40 seconds and logged.
 - Context, and every plan limit the session reports (5 hour, 7 day) with the time until it resets. With no limits reported it says so instead of showing 0%.
 - Counts of CLAUDE.md files, rules, MCP servers and hooks, counted from the same files and by the same rules as claude-hud.
 - Tool tallies for the main loop (`Bash ×17`, failures apart), the tool running now, and todo progress.
 - The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
 - The advisor, the main session and each subagent as cards, with dots travelling along the links.
 
-Not shown: a session name, because Claude Code does not pass one to mods. The advisor's replies are encrypted, so only the count and timing show.
+The advisor's replies are encrypted, so only the count and timing show.
 
 ## Settings
 

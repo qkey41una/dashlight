@@ -58,7 +58,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, refreshTitle, setSession } from '../hooks/deck-live.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
 import { drawDeckImage, pickAgents, layoutPills } from '../hooks/deck-img.js'
@@ -607,4 +607,61 @@ test('/deck-info says it has not been drawn, then reports the pane it was drawn 
   expect(after.text).toContain('text renderer')
   expect(after.text).toContain('asked for 64 columns')
   await ui.unmount()
+})
+
+test('a name set with /rename beats the generated title, and the newest of each kind wins', async () => {
+  const gen = (s: string) => JSON.stringify({ type: 'ai-title', aiTitle: s })
+  const custom = (s: string) => JSON.stringify({ type: 'custom-title', customTitle: s })
+  expect(findTitle([gen('first'), gen('second')].join('\n'))).toBe('second')
+  expect(findTitle([gen('made'), custom('mine'), gen('newer made')].join('\n'))).toBe('mine')
+  expect(findTitle([custom('old'), custom('new')].join('\n'))).toBe('new')
+  expect(findTitle('no titles here\n{"type":"user"}')).toBe('')
+  // a line cut in half at the edge of the read is skipped, not fatal
+  expect(findTitle('{"type":"ai-title","aiTi\n' + gen('whole'))).toBe('whole')
+})
+
+test('the title is read from the end of the transcript, then from its start', async () => {
+  resetDeck()
+  const big = 3 * 1048576
+  const head = JSON.stringify({ type: 'ai-title', aiTitle: '早期标题 early' }) + '\n'
+  const calls: any[] = []
+  const $ = fake$({
+    session: { info: async () => ({ transcriptPath: '/t.jsonl' }), usage: async () => ({ startedAt: 500 }) },
+    fs: {
+      stat: async () => ({ size: big }),
+      read: async (_p: string, o: any) => {
+        calls.push(o.offset)
+        return o.offset === 0 ? head : 'x'.repeat(100)
+      },
+    },
+  })
+  await refreshTitle($)
+  expect(snapshot(5000).sessionName).toBe('早期标题 early')
+  expect(calls).toEqual([big - 1048576, 0])
+})
+
+test('the session length counts from when the session began, not from when the plugin loaded', async () => {
+  resetDeck()
+  const $ = fake$({ session: { usage: async () => ({ startedAt: 100 }), info: async () => ({}) } })
+  await setSession($, '/home/u/proj')
+  // the clock reads 1000; the session began at 100
+  expect(snapshot(1000).elapsedMs).toBe(900)
+  expect(snapshot(1000).project).toBe('proj')
+  // when the engine does not say, fall back to when the plugin started
+  resetDeck()
+  await setSession(fake$({ session: { usage: async () => { throw new Error('no') } } }), '/home/u/proj')
+  expect(snapshot(1000).elapsedMs).toBe(0)
+})
+
+test('the text version shows the session name first, and can switch it off', async () => {
+  applyOptions({})
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const els = { Box: el('Box'), Text: el('Text') }
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const v = { ...demoState(14), sessionName: 'ascii-sharks 运行环境与支持软件' }
+  const rows = textRows(els, v, 14000).map(flat)
+  expect(rows[0]).toContain('ascii-sharks 运行环境与支持软件')
+  applyOptions({ show_session_name: false })
+  expect(textRows(els, v, 14000).map(flat).join('\n')).not.toContain('ascii-sharks')
+  applyOptions({})
 })

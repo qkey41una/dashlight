@@ -27,6 +27,8 @@ export function textRows(els, v, now) {
       children: pieces.map(([t, color, bold], i) => Text({ key: 'p' + i, color: color === undefined ? undefined : hex(color), bold: bold === true, dimColor: color === C.dim, wrap: 'truncate-end', children: [t] })),
     })
 
+  if (f.session && v.sessionName) out.push(row([['\u25cf ', C.orange], [v.sessionName, C.text, true]]))
+
   // header: model, effort, a recent switch, then project, branch, time, cost
   const head = [[v.model || 'model -', v.model ? C.orange : C.dim, true], [v.effort ? ' ' + v.effort : '', C.dim]]
   if (v.switched) head.push(['  ' + v.switched.from + ' > ' + v.switched.to, C.amber])
