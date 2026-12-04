@@ -1228,9 +1228,10 @@ test('the HUD is three cards, and a short pane gives up setup first, then the sm
   // every row sits in the card for its subject
   expect(roomy[0].rows.every((r: any) => r.g === 'usage')).toBe(true)
   // squeezed: setup is gone before the turn row or the usage bars lose anything
-  const tight = hudPlan(v, 14000, 468, groups, 9)
+  // (the window row is kept like the bars, so below about 12 rows only the usage card is left)
+  const tight = hudPlan(v, 14000, 468, groups, 13)
   expect(tight.map((c: any) => c.group)).not.toContain('setup')
-  expect(tight.find((c: any) => c.group === 'usage').rows.length).toBeGreaterThanOrEqual(3)
+  expect(tight.find((c: any) => c.group === 'usage').rows.length).toBeGreaterThanOrEqual(4)
   expect(tight.find((c: any) => c.group === 'activity').rows.some((r: any) => r.p === 1)).toBe(true)
   expect(names(1).length).toBeGreaterThan(0)
 })
@@ -1404,7 +1405,7 @@ const GOLDEN: Record<string, string> = {
   'dark-64x44-run': '3c65fa3b:640x968',
   'dark-64x44-end': 'cde46bd8:640x902',
   'light-64x40-run': 'ba9a773a:640x880',
-  'dark-50x26-narrow': '98dc226c:500x572',
+  'dark-50x26-narrow': 'e0612a9c:500x572',
   'dark-64x40-empty': '63eaa679:640x638',
   'solid-64x30-run': 'ae6d1b26:640x660',
   // GOLDEN-END
@@ -1527,4 +1528,17 @@ test('in text mode the window bar never passes its width, however many groups th
   v.breakdown = { max: 200000, segs: [mk('system', 0.01), mk('mcp', 0.01), mk('memory', 0.01), mk('messages', 0.45), mk('buffer', 0.16)] }
   const line = textRows({ Box: el('Box'), Text: el('Text') }, v, 14000).map(flat).find((l: string) => l.startsWith('window '))
   expect((line!.match(/\u2588/g) || []).length).toBeLessThanOrEqual(24)
+})
+
+test('the window row stays put at every pane height, whether or not a tool is running', async () => {
+  applyOptions({})
+  for (let budget = 6; budget <= 20; budget++) {
+    const seen = [false, true].map((running) => {
+      const v = demoState(14)
+      v.tools.running = running ? [{ name: 'Edit', detail: 'a.ts' }] : []
+      const plan = hudPlan(v, 14000, 468, ['usage', 'activity', 'setup'], budget)
+      return plan.some((c: any) => c.group === 'usage' && c.rows.some((r: any) => r.h === 2))
+    })
+    expect(seen, 'budget ' + budget).toEqual([true, true])
+  }
 })

@@ -346,7 +346,9 @@ function hudRows(view, now) {
   if (settings.features.breakdown && view.breakdown) {
     rows.push({
       g: 'usage',
-      p: 1,
+      // Kept like the bars: it is what the card is for. At a lower priority it came and went as other
+      // rows changed height (a tool running makes the tools row two lines), which looked like flicker.
+      p: 0,
       h: 2,
       draw(img, x, y, w) {
         mixRow(img, x, y, w, { ...view.breakdown, compact: view.compact })
