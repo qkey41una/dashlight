@@ -17,12 +17,6 @@ A live dashboard for Claude Code, in a side pane. It shows what claude-hud shows
 <sub>The built-in `/deck-demo` run, 34 seconds, as it loops (no sound). Nothing moves except what is inside the boxes: that is deliberate (see "Good to know").</sub>
 
 <p align="center">
-  <a href="docs/dashlight-demo.mp4"><img src="docs/dashlight-demo-poster.jpg" alt="The 42 second film, with music" width="360"></a>
-</p>
-
-<sub>The 42 second film, with music: [open or download the MP4](docs/dashlight-demo.mp4). GitHub does not play it inside the page, so the animation above is the pane alone and this is the film. The pane in the film is the plugin's own renderer playing the built-in demo, not a recording, and the music is an original piece synthesised for it. Nothing in it is from a real session.</sub>
-
-<p align="center">
   <img src="docs/preview-dark.png" alt="dashlight on a dark terminal" width="330">
   &nbsp;&nbsp;
   <img src="docs/preview-light.png" alt="dashlight on a light terminal" width="330">
@@ -139,7 +133,7 @@ In `/config`, under the plugin's name. A change applies in a new session, or aft
 - `hooks/` the mod: settings, drawing, PNG encoder, live state, the text version.
 - `skills/dashboard-guide/` a skill that explains the dashboard to Claude.
 - `tools/gen-font.py` regenerates the bitmap font data from Maple Mono (SIL OFL).
-- `tools/make-media.sh` rebuilds the hero picture and the two stills from the built-in demo (needs node and ffmpeg); `tools/make-video.sh` rebuilds the film, its music and its poster (also needs python3 with Pillow and Maple Mono). Run them after a design change.
+- `tools/make-media.sh` rebuilds the hero picture and the two stills from the built-in demo (needs node and ffmpeg); `tools/make-video.sh` builds a 42 second film with music and a poster into `docs/` (also needs python3 with Pillow and Maple Mono); the film is not kept in the repository, since GitHub cannot play it in a page. Run them after a design change.
 - `tests/` run with `claude plugin test`; `tools/smoke.sh` loads the plugin in a real Claude Code. The tests include a pixel fingerprint of six fixed scenes, so a change to the picture fails them: look at the result in `/deck-demo`, then run `tools/golden.sh` to take the new fingerprints.
 
 ## License

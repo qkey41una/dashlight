@@ -3,3 +3,5 @@
 tsconfig.json
 node_modules/
 .DS_Store
+docs/dashlight-demo.mp4
+docs/dashlight-demo-poster.jpg
