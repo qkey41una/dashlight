@@ -58,7 +58,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellRows, toggleShell } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, toggleShell } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -1597,6 +1597,7 @@ test('output lines lose colour codes, blanks and length', async () => {
 })
 
 const NOW = 100 * 60000
+const rowsOf = (v: any) => shellsTree((p: any) => p, (p: any) => p, (p: any) => p, v).length
 const shellFake = (files: Record<string, { size: number; mtimeMs: number; text: string }>, transcript: string) =>
   fake$({
     clock: { now: async () => NOW, every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
@@ -1676,9 +1677,9 @@ test('an opened shell shows the end of its output with keys and colour codes rem
   const open = snapshot(NOW).shells.items[0]
   expect(open.open).toBe(true)
   expect(open.tail).toEqual(['start', 'built', 'API_TOKEN=***', 'last line'])
-  expect(shellRows(snapshot(NOW))).toBe(1 + 6) // its line, and always six rows for the output
+  expect(rowsOf(snapshot(NOW))).toBe(1 + 6) // its line, and always six rows for the output
   await toggleShell($, 'a')
-  expect(shellRows(snapshot(NOW))).toBe(1)
+  expect(rowsOf(snapshot(NOW))).toBe(1)
   // a file this mod may not read: the line stays, with the reason
   resetDeck()
   const $2 = shellFake({}, '')
@@ -1729,9 +1730,9 @@ test('shells and the permission mode each have a switch', async () => {
   resetDeck()
   await onToolEnd(fake$(), { tool: 'Bash', command: 'npm run dev', tool_use_id: 'u1' }, { result: { backgroundTaskId: 'bg1', backgroundOutputPath: '/tmp/t/bg1.output' } })
   applyOptions({ show_shells: false })
-  expect(shellRows(snapshot(NOW))).toBe(0)
+  expect(rowsOf(snapshot(NOW))).toBe(0)
   applyOptions({})
-  expect(shellRows(snapshot(NOW))).toBe(1)
+  expect(rowsOf(snapshot(NOW))).toBe(1)
   const el = (type: string) => (props: any) => ({ type, props, children: props.children })
   const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
   expect(textRows({ Box: el('Box'), Text: el('Text') }, demoState(14), 14000).map(flat).join('\n')).toContain(' auto')
@@ -1765,4 +1766,56 @@ test('the permission mode is the last switch in the transcript, else the setting
   expect(modeText('default')).toBe('')
   expect(modeText('auto')).toBe('auto')
   expect(modeText('bypassPermissions')).toBe('bypass')
+})
+
+test('review fixes: the mode keeps what it knew, limits survive a measure without them, nothing is drawn twice', async () => {
+  // a long session: the tail has no switch entry, so the known mode stays rather than reverting to the default
+  resetDeck()
+  const mk = (transcript: string, def: string) => {
+    const $ = shellFake({}, transcript)
+    $.settings = { read: async () => ({ defaultMode: def }) }
+    return $
+  }
+  await refreshTranscript(mk(J({ type: 'permission-mode', permissionMode: 'plan' }), 'auto'))
+  expect(snapshot(NOW).mode).toBe('plan')
+  await refreshTranscript(mk('', 'auto')) // 512 KB later: no entry in the tail
+  expect(snapshot(NOW).mode).toBe('plan')
+  // a measure with no rateLimits at all leaves the limits as they were; an empty list still clears them
+  resetDeck()
+  const $ = fake$()
+  await onMeasure($, measure(10, [{ kind: 'five_hour', percentUsed: 40 }]))
+  await onMeasure($, { context: { window: 200000, percent: 11, tokens: 22000 } })
+  expect(snapshot(1000).limits).toHaveLength(1)
+  await onMeasure($, measure(12, []))
+  expect(snapshot(1000).limits).toHaveLength(0)
+})
+
+test('review fixes: a label is never left without its value, and a password with @ is masked to the end', async () => {
+  const pieces: any[] = [['model', 0], [' \u2502 ', 0], ['ctx ', 0], ['42%', 0], [' \u2502 ', 0], ['5h ', 0], ['23%', 0]]
+  for (let cols = 5; cols <= 30; cols++) {
+    const out = fitPieces(pieces, cols).map((p: any) => p[0])
+    expect(out.length === 0 || !out[out.length - 1].endsWith(' ') || out[out.length - 1] === ' \u2502 ', 'cols ' + cols).toBe(true)
+  }
+  expect(fitPieces(pieces, 14).map((p: any) => p[0]).join('')).toBe('model')
+  expect(redact('mysql://root:pa@ss@10.0.0.1/db')).toBe('mysql://root:***@10.0.0.1/db')
+  expect(redact('see https://example.com/a@b and mail me@x.org')).toBe('see https://example.com/a@b and mail me@x.org') // no password, nothing masked
+})
+
+test('review fixes: sudo with several flags, command substitution in a subshell, and git -C with mv or rm', async () => {
+  expect(bashNotes('sudo -n -u root tee a.md')).toEqual([['a.md', 'write']])
+  expect(bashNotes('sudo -E -u user cp x.md y.md')).toEqual([['x.md', 'read'], ['y.md', 'write']])
+  expect(bashNotes('(cd sub && echo $(date) && cat b.md); cat c.md')).toEqual([['b.md', 'read', 'sub'], ['c.md', 'read']])
+  expect(bashNotes('(cd x && cat a.md); cat b.md')).toEqual([['a.md', 'read', 'x'], ['b.md', 'read']])
+  expect(bashNotes('git -C repo rm old.md')).toEqual([])
+  expect(bashNotes('git -C d mv a.md b.md')).toEqual([['b.md', 'write', 'd']])
+  expect(bashNotes('git -c core.x=1 rm old.md')).toEqual([])
+})
+
+test('the text version has the session name in one place only (the pane adds no second row)', async () => {
+  applyOptions({})
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  const v = { ...demoState(14), sessionName: 'Zebra migration plan' }
+  const lines = textRows({ Box: el('Box'), Text: el('Text') }, v, 14000).map(flat)
+  expect(lines.filter((l: string) => l.includes('Zebra migration plan')).length).toBe(1)
 })

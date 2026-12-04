@@ -93,7 +93,6 @@ export function demoState(t) {
     demo: true,
     model: 'Opus 5.5',
     effort: 'high',
-    mode: 'default',
     ctx: { pct: Math.round(ctx * 100), tokens: Math.round(ctx * 200000), window: 200000 },
     cost,
     project: 'my-project',

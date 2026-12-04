@@ -8,7 +8,7 @@ import { demoState, DEMO_SECONDS } from './deck-demo.js'
 import { encodePng } from './png.js'
 import { CW } from './px.js'
 import { toBase64 } from './b64.js'
-import { parseTranscript, tailLines, stripAnsi } from './shells.js'
+import { parseTranscript, tailLines } from './shells.js'
 
 export const DECK_PANE = 'deck'
 const MAX_LOG = 40
@@ -108,7 +108,7 @@ export function redact(text) {
       // mysql -pSECRET (and its kin): the password follows -p with no space
       .replace(/(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump|mycli)\b[^\n]*?\s)-p(\S+)/g, '$1-p***')
       // user:password@host in a URL, and curl -u user:password
-      .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+):[^\s/@]+@/gi, '$1:***@')
+      .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+):[^\s/]+@/gi, '$1:***@')
       .replace(/(\bcurl\b[^\n]*?\s-u\s+)[^\s:]+:\S+/g, '$1***')
       // --token X, --password X, --api-key=X
       .replace(/(--[A-Za-z-]{0,40}(?:token|password|passwd|secret|api-?key)[A-Za-z-]{0,40})(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1 ***')
@@ -348,7 +348,9 @@ export async function refreshTranscript($) {
     // (a session that never switched has no entry). Only the `permissions` key is read, and only its
     // defaultMode kept.
     let mode = parsed.mode
-    if (mode === null) {
+    // The tail is only the last 512 KB: a switch made earlier in a long session is not in it, so what is
+    // already known stands, and the settings' default fills in only when nothing is known
+    if (mode === null && state.mode === '') {
       try {
         const perm = await $.settings.read({ key: 'permissions' })
         mode = perm && typeof perm.defaultMode === 'string' ? perm.defaultMode : null
@@ -448,15 +450,6 @@ function shellsView(st, now) {
     tailNote: s.tailNote,
   }))
   return { items, more: Math.max(0, all.length - items.length), running: all.filter((s) => s.status === 'running').length }
-}
-
-// How many text rows the shells take in the pane (their lines, and the opened output), so the picture is
-// given the room that is left. A line's height does not change while its shell runs.
-export function shellRows(v) {
-  if (!settings.features.shells || !v.shells) return 0
-  let rows = v.shells.items.length + (v.shells.more > 0 ? 1 : 0)
-  for (const it of v.shells.items) if (it.open) rows += TAIL_LINES
-  return rows
 }
 
 export async function refreshTitle($) {
@@ -917,7 +910,7 @@ export async function onMeasure($, e) {
   // The prompt cache: whether it is warm and when it goes cold
   if (e.promptCache) state.cache = { isWarm: e.promptCache.isWarm === true, expiresAt: e.promptCache.expiresAt, ttl: e.promptCache.ttl }
   // Every window the plan reports (5 hour, 7 day, spend), kept with its reset time
-  state.limits = (e.rateLimits || []).slice(0, 3).map((l) => ({
+  if (Array.isArray(e.rateLimits)) state.limits = e.rateLimits.slice(0, 3).map((l) => ({
     label: LIMIT_LABEL[l.kind] || String(l.kind).replace(/_/g, ' ').slice(0, 6),
     pct: Math.round(Number(l.percentUsed) || 0),
     raw: Number(l.percentUsed) || 0,
@@ -1334,7 +1327,7 @@ export async function paneTree($, e) {
     const shellLines = shellsTree(Box, Text, Button, v)
     const room = Math.max(0, Math.min(8, bodyRows - rows.length - shellLines.length - 2))
     const lines = settings.features.log && room > 0 ? v.log.slice(-room) : []
-    return Box({ flexDirection: 'column', children: [...titleRow(Box, Text, v), ...rows, ...shellLines, ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)] })
+    return Box({ flexDirection: 'column', children: [...rows, ...shellLines, ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)] })
   }
 
   const textRowsWanted = settings.features.log ? Math.max(3, Math.min(9, Math.floor(bodyRows * 0.22))) : 1
@@ -1420,8 +1413,11 @@ export function bandPieces(v) {
 export function fitPieces(pieces, cols) {
   const out = []
   let used = 0
-  for (const p of pieces) {
-    if (used + p[0].length > cols) break
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i]
+    // a label ("ctx ", "5h ") ends in a space and goes with the piece after it: both or neither
+    const need = p[0].endsWith(' ') && p[0] !== ' ' && i + 1 < pieces.length ? p[0].length + pieces[i + 1][0].length : p[0].length
+    if (used + need > cols) break
     out.push(p)
     used += p[0].length
   }

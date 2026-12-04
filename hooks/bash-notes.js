@@ -45,21 +45,68 @@ function commandWord(seg) {
   // a group or subshell opens with ( or {, and its last segment closes with )
   const tokens = seg.replace(/^[\s({]+/, '').replace(/[\s)}]+$/, '').split(/\s+/)
   let i = 0
+  // Once a sudo/env/... is met, every flag after it is its own (and a few take a value): `sudo -n -u root
+  // cat x.md` runs cat. `inPrefix` stays true until the first word that is not part of the chain.
+  let inPrefix = false
   while (i < tokens.length) {
     const t = tokens[i]
-    const afterPrefix = i > 0 && PREFIXES.has(tokens[i - 1])
-    if (t.startsWith('-') && afterPrefix && VALUE_FLAGS.has(t) && (tokens[i - 1] === 'sudo' || tokens[i - 1] === 'env')) i += 2
-    else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t) || PREFIXES.has(t) || (t.startsWith('-') && afterPrefix)) i++
-    else break
+    if (PREFIXES.has(t)) {
+      inPrefix = true
+      i++
+    } else if (inPrefix && t.startsWith('-')) {
+      const takesValue = VALUE_FLAGS.has(t) && (tokens.slice(0, i).includes('sudo') || tokens.slice(0, i).includes('env'))
+      i += takesValue ? 2 : 1
+    } else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) {
+      i++
+    } else break
   }
   let cmd = (tokens[i] || '').replace(/^.*\//, '')
   let args = tokens.slice(i + 1)
-  // git mv and git rm are mv and rm
-  if (cmd === 'git' && (args[0] === 'mv' || args[0] === 'rm')) {
-    cmd = args[0]
-    args = args.slice(1)
+  // git's own options come before the subcommand: `git -C dir rm x.md`, `git -c k=v mv a b`
+  if (cmd === 'git') {
+    let k = 0
+    while (k < args.length && args[k].startsWith('-')) k += args[k] === '-C' || args[k] === '-c' ? 2 : 1
+    // git mv and git rm are mv and rm
+    if (args[k] === 'mv' || args[k] === 'rm') {
+      const gitArgs = args
+      cmd = args[k]
+      args = args.slice(k + 1)
+      // the -C directory still applies: keep it findable for the caller
+      args.gitOptions = gitArgs.slice(0, k)
+    }
   }
   return { cmd, args }
+}
+
+// Parentheses a segment closes that it did not open itself (a `)` for a subshell begun earlier), and
+// whether its own leading `(` was closed inside it. Quotes and $( ) command substitutions are not subshells.
+function parens(seg) {
+  let quote = null
+  let depth = 0
+  let unmatched = 0
+  const lead = /^\s*\(/.test(seg)
+  let leadClosed = false
+  const stack = []
+  let first = lead
+  for (let i = 0; i < seg.length; i++) {
+    const c = seg[i]
+    if (quote !== null) {
+      if (c === quote && seg[i - 1] !== '\\') quote = null
+      continue
+    }
+    if (c === "'" || c === '"') quote = c
+    else if (c === '(') {
+      stack.push(first)
+      first = false
+      depth++
+    } else if (c === ')') {
+      if (stack.length > 0) {
+        if (stack.pop()) leadClosed = true
+        depth--
+      } else unmatched++
+    }
+  }
+  return { lead, leadClosed, unmatched }
 }
 
 // Redirect operators and their targets are not arguments: `cp a.md b.md > /dev/null`
@@ -97,10 +144,12 @@ export function bashNotes(commandText) {
   // a ( opens a subshell: a cd inside it does not outlive it, so the base is put back at its ) 
   const saved = []
   for (const seg of segments(command)) {
-    if (/^\s*\(/.test(seg)) saved.push(base)
-    const closes = ((seg.match(/\)+\s*$/) || [''])[0].trim().length)
+    const p = parens(seg)
+    if (p.lead) saved.push(base)
     const restore = () => {
-      for (let k = 0; k < closes && saved.length > 0; k++) base = saved.pop()
+      // a ) that closes a subshell begun in an earlier segment, or the one this segment opened itself
+      const pops = p.unmatched + (p.lead && p.leadClosed ? 1 : 0)
+      for (let k = 0; k < pops && saved.length > 0; k++) base = saved.pop()
     }
     const { cmd, args } = commandWord(seg)
     if (cmd === 'cd') {
@@ -112,7 +161,7 @@ export function bashNotes(commandText) {
       continue
     }
     // git -C dir is relative to where a cd left us, unless it is absolute
-    const dashC = cmd === 'git' ? flagValue(args, '-C') : null
+    const dashC = cmd === 'git' ? flagValue(args, '-C') : args.gitOptions ? flagValue(args.gitOptions, '-C') : null
     const where = dashC ? (base && !/^[/~$]/.test(dashC) ? base + '/' + dashC : dashC) : base
     // Text that is only being printed or recorded is not a file: a commit message, an echo
     // (a message flag, alone as -m or combined as -am, or --message, --body, --title)
