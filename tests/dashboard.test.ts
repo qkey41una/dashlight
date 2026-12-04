@@ -62,7 +62,7 @@ import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolS
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
-import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces } from '../hooks/deck-img.js'
+import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan } from '../hooks/deck-img.js'
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
@@ -1210,4 +1210,21 @@ test('review fixes: total label in ASCII, cost baseline, narrow strip, here-stri
   expect(bashNotes('cat <<< foo\ncat notes.md\nfoo')).toEqual([['notes.md', 'read']])
   expect(redact('Basic settings page')).toBe('Basic settings page')
   expect(redact('Authorization: Basic dXNlcjpwYXNzd29yZDEyMzQ1')).not.toContain('dXNlcj')
+})
+
+test('the HUD is three cards, and a short pane gives up setup first, then the small rows, never the usage bars', async () => {
+  applyOptions({})
+  const v = demoState(14)
+  const groups = ['usage', 'activity', 'setup']
+  const names = (budget: number) => hudPlan(v, 14000, 468, groups, budget).map((c: any) => c.group + ':' + c.rows.length)
+  const roomy = hudPlan(v, 14000, 468, groups, 40)
+  expect(roomy.map((c: any) => c.group)).toEqual(groups)
+  // every row sits in the card for its subject
+  expect(roomy[0].rows.every((r: any) => r.g === 'usage')).toBe(true)
+  // squeezed: setup is gone before the turn row or the usage bars lose anything
+  const tight = hudPlan(v, 14000, 468, groups, 9)
+  expect(tight.map((c: any) => c.group)).not.toContain('setup')
+  expect(tight.find((c: any) => c.group === 'usage').rows.length).toBeGreaterThanOrEqual(3)
+  expect(tight.find((c: any) => c.group === 'activity').rows.some((r: any) => r.p === 1)).toBe(true)
+  expect(names(1).length).toBeGreaterThan(0)
 })

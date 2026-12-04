@@ -198,6 +198,7 @@ function hudRows(view, now) {
 
   // Usage: context, then every rate-limit window
   rows.push({
+    g: 'usage',
     p: 0,
     h: 1,
     draw(img, x, y, w) {
@@ -211,6 +212,7 @@ function hudRows(view, now) {
   })
   if (settings.features.limits && limits.length === 0) {
     rows.push({
+      g: 'usage',
       p: 0,
       h: 1,
       draw(img, x, y, w) {
@@ -221,6 +223,7 @@ function hudRows(view, now) {
   }
   for (const l of settings.features.limits ? limits : []) {
     rows.push({
+      g: 'usage',
       p: 0,
       h: 1,
       draw(img, x, y, w) {
@@ -250,6 +253,7 @@ function hudRows(view, now) {
   if (countItems.length > 0) {
     const items = countItems.map((it) => ({ ...it, text: it.label + ' ' + it.n }))
     rows.push({
+      g: 'setup',
       p: 1,
       h: 1,
       draw(img, x, y, w) {
@@ -288,6 +292,7 @@ function hudRows(view, now) {
     }))
     const items = [...running, ...done].map((it) => ({ ...it, text: fit(it.text, maxPill) }))
     rows.push({
+      g: 'activity',
       p: 1,
       h: 2,
       draw(img, x, y, w) {
@@ -313,6 +318,7 @@ function hudRows(view, now) {
   // end and is the first piece to go when the row is too narrow.
   if (settings.features.receipt && view.receipt) {
     rows.push({
+      g: 'activity',
       p: 1,
       h: 1,
       draw(img, x, y, w) {
@@ -341,6 +347,7 @@ function hudRows(view, now) {
   // Todos: the task in progress, and how far through the list
   if (settings.features.todos && view.todos && view.todos.total > 0) {
     rows.push({
+      g: 'activity',
       p: 2,
       h: 1,
       draw(img, x, y, w) {
@@ -356,6 +363,7 @@ function hudRows(view, now) {
   // waiting for an answer, red denied. Cells from a subagent are fainter.
   if (settings.features.gate && view.gate) {
     rows.push({
+      g: 'activity',
       p: 2,
       h: 1,
       draw(img, x, y, w) {
@@ -387,6 +395,7 @@ function hudRows(view, now) {
   const trends = settings.features.trends ? view.trends || [] : []
   if (trends.length > 0) {
     rows.push({
+      g: 'usage',
       p: 2,
       h: 1,
       draw(img, x, y, w) {
@@ -435,28 +444,56 @@ function sparkline(img, x, y, w, t) {
   disc(img, lx, ly, 2.4, color, 1, 4, 0.3)
 }
 
-// Draw the HUD block in a card. Returns the rows it took, trimming low-priority rows to `budget`.
-function hudBlock(img, view, now, x, y, w, budget) {
-  const inner = w - 28
-  const rows = hudRows(view, now).map((r) => ({ ...r, h: r.measure ? r.measure(inner) : r.h }))
-  const total = () => rows.reduce((s, r) => s + r.h, 0)
-  // Drop by priority until it fits: todos first, then tools and config counts
+// The HUD is three separate cards with air between them, each about one thing:
+//   usage     context, plan limits, and how both have moved
+//   activity  the turn, tools running and done, the todo in progress, permission checks
+//   setup     what is configured (CLAUDE.md, rules, MCP, hooks) and the prompt cache
+const GROUP_GAP = 12
+const ROW_GAP = 5 // air between the rows of a card
+const CARD_PAD = 10 // above the first row and below the last
+const GROUP_ACCENT = () => ({ usage: C.orange, activity: C.blue, setup: C.dim })
+
+// Which rows of the groups asked for fit in `budget` text rows, lowest priority dropped first, as
+// [{ group, rows }]. A card costs its rows, a little padding, and the gap to the next.
+export function hudPlan(view, now, w, groups, budget) {
+  const inner = w - 32
+  const all = hudRows(view, now).map((r) => ({ ...r, h: r.measure ? r.measure(inner) : r.h }))
+  const plan = groups.map((g) => ({ group: g, rows: all.filter((r) => r.g === g) })).filter((c) => c.rows.length > 0)
+  // a card with no rows left costs nothing
+  const cost = () => plan.reduce((s, c) => s + (c.rows.length ? c.rows.reduce((t, r) => t + r.h, 0) + 2 : 0), 0)
   for (const p of [2, 1]) {
-    while (total() > budget - 1 && rows.some((r) => r.p === p)) {
-      rows.splice(rows.map((r) => r.p).lastIndexOf(p), 1)
+    while (cost() > budget && plan.some((c) => c.rows.some((r) => r.p === p))) {
+      // setup is the least urgent card, so it goes before the others lose anything
+      const c = plan.filter((k) => k.rows.some((r) => r.p === p)).sort((x, y) => (y.group === 'setup') - (x.group === 'setup') || y.rows.length - x.rows.length)[0]
+      c.rows.splice(c.rows.map((r) => r.p).lastIndexOf(p), 1)
     }
   }
-  const h = total() * CH + 14
-  roundRect(img, x, y, w, h, 10, { fill: C.panel, fillAlpha: settings.panelAlpha, stroke: C.line, strokeAlpha: 0.8 })
-  let cy = y + 7
-  rows.forEach((r, i) => {
-    if (i > 0 && (r.p !== rows[i - 1].p || r.p === 1)) {
-      for (let dx = 14; dx < w - 14; dx += 1) blend(img, x + dx, cy - 3, C.line, 0.18)
-    }
-    r.draw(img, x + 14, cy, inner)
-    cy += r.h * CH
-  })
-  return Math.ceil((h + 4) / CH)
+  return plan.filter((c) => c.rows.length > 0)
+}
+
+const cardHeight = (c) => c.rows.reduce((t, r) => t + r.h * CH + ROW_GAP, 0) - ROW_GAP + 2 * CARD_PAD
+
+// Draw the cards and return the pixel height they took
+function hudCards(img, view, now, x, y, w, plan) {
+  const inner = w - 32
+  const accent = GROUP_ACCENT()
+  let cy = y
+  for (const c of plan) {
+    const h = cardHeight(c)
+    roundRect(img, x, cy, w, h, 10, { fill: C.panel, fillAlpha: settings.panelAlpha, stroke: C.line, strokeAlpha: 0.8 })
+    // a short accent on the left edge says which card this is
+    roundRect(img, x + 5, cy + CARD_PAD, 3, Math.max(8, h - 2 * CARD_PAD), 1.5, { fill: accent[c.group], fillAlpha: 0.75 })
+    let ry = cy + CARD_PAD
+    c.rows.forEach((r, i) => {
+      if (i > 0) {
+        for (let dx = 18; dx < w - 14; dx += 1) blend(img, x + dx, ry - Math.ceil(ROW_GAP / 2) - 1, C.line, 0.14)
+      }
+      r.draw(img, x + 18, ry, inner)
+      ry += r.h * CH + ROW_GAP
+    })
+    cy += h + GROUP_GAP
+  }
+  return cy - y - (plan.length ? GROUP_GAP : 0)
 }
 
 // The line above the HUD: model, effort, project, branch, how long
@@ -666,12 +703,15 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
     y += Math.ceil((bh + 14) / CH)
   }
 
-  y += hudBlock(img, view, now, PAD, y * CH + 4, W - 2 * PAD, wide ? 8 : Math.max(5, Math.floor(rows * 0.3)))
+  // Three cards at the top, with air between them; when the pane is short, setup goes first
+  const plan = hudPlan(view, now, W - 2 * PAD, ['usage', 'activity', 'setup'], wide ? 16 : Math.max(9, Math.floor(rows * 0.45)))
+  y += Math.ceil((hudCards(img, view, now, PAD, y * CH + 4, W - 2 * PAD, plan) + 10) / CH)
 
   const graphRows = wide ? wideGraph(img, view, now, cols, rows, y) : stackGraph(img, view, now, cols, rows, y)
   const used = Math.min(rows, graphRows)
-  const total = opts && opts.log ? Math.min(rows, used + 8) : used
-  if (opts && opts.log) previewLog(img, used * CH + 4, view)
+  const usedAll = used
+  const total = opts && opts.log ? Math.min(rows, usedAll + 8) : usedAll
+  if (opts && opts.log) previewLog(img, usedAll * CH + 4, view)
   return { img: crop(img, total), rows: total }
 }
 
