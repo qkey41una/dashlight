@@ -4,9 +4,20 @@ A live dashboard for Claude Code, in a pane. It puts the numbers claude-hud show
 
 It only watches. Every hook lets the event through first and records it after; a failure in the display is swallowed, so it cannot change what a tool, turn or agent does.
 
+## Install
+
+In Claude Code:
+
+```
+/plugin marketplace add qkey41una/dashlight
+/plugin install dashlight@dashlight
+```
+
+Choose a scope in the panel that opens, then `/reload-plugins` if it is not applied already. To try it from a local clone, add the folder instead: `/plugin marketplace add ./dashlight`.
+
 ## Use
 
-Start Claude Code with the plugin loaded:
+For a one-off session without installing, load the folder directly:
 
 ```
 claude --plugin-dir /path/to/this-folder

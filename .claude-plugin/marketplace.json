@@ -1,0 +1,14 @@
+{
+  "name": "dashlight",
+  "owner": {
+    "name": "Kyson Gao"
+  },
+  "description": "dashlight: a live dashboard for Claude Code",
+  "plugins": [
+    {
+      "name": "dashlight",
+      "source": "./",
+      "description": "A live dashboard for Claude Code: model, context, plan limits, tools, todos, agents and the markdown files Claude reads, in one panel"
+    }
+  ]
+}
