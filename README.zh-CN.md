@@ -11,10 +11,16 @@ Claude Code 的实时仪表盘，放在侧边面板里。它显示 claude-hud �
 <sub>示意图：dashlight 停靠在 Ghostty 窗口里一段对话的旁边，由内置演示的渲染合成（保留了 DEMO 标记）。对话内容是编造的，这不是真实会话的截图。</sub>
 
 <p align="center">
-  <a href="docs/dashlight-demo.mp4"><img src="docs/dashlight-demo-poster.jpg" alt="播放 42 秒的 dashlight 影片" width="720"></a>
+  <img src="docs/demo.gif" alt="面板运行内置演示 34 秒" width="460">
 </p>
 
-<sub>影片：42 秒，带配乐。点击播放，GitHub 会在文件查看器里播放这个 MP4。里面的面板是插件自己的渲染器在播放内置演示，不是录屏；配乐是专门合成的原创曲子。影片里没有任何东西来自真实会话。</sub>
+<sub>内置 `/deck-demo` 的 34 秒演示，循环播放（没有声音）。除了框里的内容，什么都不会动：这是有意的（见"需要知道的"）。</sub>
+
+<p align="center">
+  <a href="docs/dashlight-demo.mp4"><img src="docs/dashlight-demo-poster.jpg" alt="42 秒的影片，带配乐" width="360"></a>
+</p>
+
+<sub>42 秒的影片，带配乐：[打开或下载 MP4](docs/dashlight-demo.mp4)。GitHub 不能在页面里直接播放它，所以上面的动画只有面板，这里才是完整影片。影片里的面板是插件自己的渲染器在播放内置演示，不是录屏；配乐是专门合成的原创曲子。影片里没有任何东西来自真实会话。</sub>
 
 <p align="center">
   <img src="docs/preview-dark.png" alt="深色终端里的 dashlight" width="330">
@@ -120,6 +126,7 @@ claude --plugin-dir /path/to/dashlight
 ## 需要知道的
 
 - **布局不随数据变化。** 每个框在哪里、多大，只取决于面板大小和你的开关，不取决于会话在做什么。框里没有内容时用淡色字说明（`no subagents running`、`no checks yet`、`waiting for a task`）；子 agent 出现、工具开始运行、顾问开始咨询都只是往框里填内容，框不会动。代价是会有一些空白。
+- **已经在进行的会话一打开就有数据。** 打开、恢复、`/clear` 或重载之后，仪表盘一开始是空的，因为它靠事件攒数据，而 mod 只在加载期间才听得到事件。所以一开始它会向引擎要上下文、套餐额度、费用、提示缓存和模型，再从会话的 transcript 里读回跑过的工具、最后一份待办、碰过的 markdown 文件、改动和压缩次数。transcript 是文件格式，不是官方接口，而且只读最后 16 MiB：更长的会话从那里开始计数。读不了就和以前一样从空开始。
 - **对比度与形状。** 参照 Apple《人机界面指南》无障碍一节的对比度表（17pt 以内的文字要 4.5:1），每套调色板里的每个文字颜色，在卡片底色上都达到 4.5:1，按调色板自己的背景色计算（或者把 `background` 设为 `solid`，在任何终端里都成立）。背景透明时，卡片后面是你终端的颜色，而 Claude Code 不会告诉 mod 那是什么颜色，所以这个数字在终端配色与调色板相符时成立。编辑器主题预设里不够的颜色会被刚好调亮或调暗到够用，所以预设和原主题很接近但不完全一样。你自己设置的颜色（`color_*`）由你决定，不会被调整。权限检查除了颜色，还用形状区分（实心、带孔的实心、半填充、带斜线的空心），因为指南要求不要只靠颜色。
 - **dashlight 自己算的数字。** 改动行数来自 Edit 和 Write 报告的补丁，包括子 agent 的编辑；MultiEdit 和笔记本编辑不报告补丁，没有计入，所以可能和 Claude Code 自己的数字不一致。缓存命中率、5 小时预测和趋势线也是 dashlight 根据会话上报的数据推算的。
 - **`auto` 主题** 只跟随 Claude Code 的浅色主题。Claude Code 不会告诉 mod 终端真实的背景色，颜色看起来不对时，请自己设置 `theme`。

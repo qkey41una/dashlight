@@ -58,7 +58,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, toggleShell, onSessionState, refreshAgents } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -67,6 +67,7 @@ import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
 import { parseTranscript, shellStatus, tailLines, stripAnsi } from '../hooks/shells.js'
+import { replayTranscript } from '../hooks/replay.js'
 import { settings, COLORS, PALETTES, contrastRatio, behindCard, TEXT_COLOURS, MIN_TEXT_CONTRAST, applyOptions, parseHex, pickTheme, resolveRenderer } from '../hooks/settings.js'
 import { textRows } from '../hooks/deck-text.js'
 
@@ -2170,4 +2171,124 @@ test('the folded lines are drawn, follow their switches, and do not change the p
   const off = drawDeckImage(demoState(22), 22000, 64, 34, {}).img.data
   applyOptions({})
   expect(sameBytes(on, off)).toBe(false)
+})
+
+// ---------------------------------------------------------------------------------------------
+// A session already under way: its figures and its history, read back instead of waiting for events
+const call = (id: string, name: string, input: any, cwd = '/work') => J({ type: 'assistant', cwd, timestamp: '2026-12-04T10:00:00Z', message: { content: [{ type: 'tool_use', id, name, input }] } })
+const result = (id: string, isError = false, toolUseResult?: any) => J({ type: 'user', timestamp: '2026-12-04T10:00:05Z', toolUseResult, message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError }] } })
+
+test('the replay reads back tools, the last todo list, markdown files, edits and compactions from a transcript', async () => {
+  const lines = [
+    call('a', 'Bash', { command: 'npm test' }), result('a'),
+    call('b', 'Bash', { command: 'false' }), result('b', true),
+    call('c', 'Read', { file_path: '/work/docs/guide.md' }), result('c'),
+    call('d', 'Write', { file_path: '/work/notes.md', content: 'x' }), result('d', false, { type: 'create', filePath: '/work/notes.md', content: 'a\nb\n', structuredPatch: [] }),
+    call('e', 'Edit', { file_path: '/work/src/a.ts' }), result('e', false, { filePath: '/work/src/a.ts', structuredPatch: [{ lines: ['+x', '-y', ' z'] }] }),
+    call('f', 'TodoWrite', { todos: [{ content: 'one', status: 'completed' }] }), result('f'),
+    call('g', 'TodoWrite', { todos: [{ content: 'one', status: 'completed' }, { content: 'two', activeForm: 'Doing two', status: 'in_progress' }, { content: 'three', status: 'pending' }] }), result('g'),
+    call('h', 'Bash', { command: 'cd sub && cat plan.md; cat $S/ghost.md; cat ~/home.md' }), result('h'),
+    call('i', 'Read', { file_path: '/work/skipped.md' }), result('i', true), // a failed read is not a read
+    J({ type: 'assistant', isSidechain: true, cwd: '/work', message: { content: [{ type: 'tool_use', id: 'z', name: 'Bash', input: { command: 'ls' } }] } }), // a subagent's own step
+    J({ type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-04T09:00:00Z' }),
+    'garbage', '{"broken":',
+  ].join('\n')
+  const r = replayTranscript(lines, false, '/work', '/home/u')
+  expect(r.tools.get('Bash')).toMatchObject({ ok: 2, fail: 1 }) // the subagent's call is not counted
+  expect(r.tools.get('Read')).toMatchObject({ ok: 1, fail: 1 })
+  expect(r.todos).toHaveLength(3) // the last list wins
+  const docs = r.docs.map((d: any) => d.kind + ' ' + d.path)
+  expect(docs).toContain('read /work/docs/guide.md')
+  expect(docs).toContain('write /work/notes.md')
+  expect(docs).toContain('read /work/sub/plan.md') // relative to the folder the cd moved to
+  expect(docs).toContain('read /home/u/home.md')
+  expect(docs.some((d: string) => d.includes('ghost'))).toBe(false) // an unexpandable variable names no file
+  expect(docs.some((d: string) => d.includes('skipped'))).toBe(false)
+  expect(r.edits.map((e: any) => e.tool)).toEqual(['Write', 'Edit'])
+  expect(r.compactions).toHaveLength(1)
+  // a chunk that starts mid-file: its first line is skipped
+  expect(replayTranscript('{"cut off', true, '/work', '/h').tools.size).toBe(0)
+  expect(replayTranscript('', false, '', '').tools.size).toBe(0)
+  expect(replayTranscript(undefined as any, false, '', '').docs).toEqual([])
+})
+
+test('a reopened session shows its history at once, and counts nothing twice', async () => {
+  const transcript = [call('a', 'Bash', { command: 'ls' }), result('a'), call('b', 'Read', { file_path: '/work/a.md' }), result('b'), call('t', 'TodoWrite', { todos: [{ content: 'x', status: 'completed' }, { content: 'y', status: 'pending' }] }), result('t'),
+    call('e', 'Edit', { file_path: '/work/s.ts' }), result('e', false, { filePath: '/work/s.ts', structuredPatch: [{ lines: ['+1', '+2', '-3'] }] }),
+    J({ type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-04T09:00:00Z' })].join('\n')
+  resetDeck()
+  const $ = shellFake({}, transcript)
+  await setSession($, '/work', '/home/u')
+  await replayHistory($)
+  let v = snapshot(NOW)
+  expect(v.tools.counts.map((t: any) => t.name + t.ok)).toEqual(['Bash1', 'Read1', 'TodoWrite1', 'Edit1'].filter((x) => v.tools.counts.some((t: any) => t.name + t.ok === x)))
+  expect(v.docsTotals).toEqual({ read: 1, write: 0 })
+  expect(v.changes).toEqual({ added: 2, removed: 1, files: 1 })
+  expect(v.todos).toMatchObject({ done: 1, total: 2 })
+  expect(v.compact.count).toBe(1)
+  // done once per load: a second call adds nothing
+  await replayHistory($)
+  expect(snapshot(NOW).docsTotals.read).toBe(1)
+  // and nothing is replayed over events the dashboard has already heard
+  resetDeck()
+  const $2 = shellFake({}, transcript)
+  await setSession($2, '/work', '/home/u')
+  await onToolEnd($2, { tool: 'Read', tool_use_id: 'live' }, { result: 'ok' })
+  await replayHistory($2)
+  expect(snapshot(NOW).tools.counts.find((t: any) => t.name === 'Read').ok).toBe(1)
+  expect(snapshot(NOW).docsTotals).toEqual({ read: 0, write: 0 })
+  // a transcript that cannot be read leaves the dashboard as it was
+  resetDeck()
+  const $3 = shellFake({}, '')
+  $3.session = { info: async () => ({ transcriptPath: '/nope.jsonl' }) }
+  await replayHistory($3)
+  expect(snapshot(NOW).tools.counts).toHaveLength(0)
+  resetDeck()
+})
+
+test('a long transcript is read from its last part, in smaller pieces if one read is too much', async () => {
+  resetDeck()
+  const body = call('a', 'Bash', { command: 'ls' }) + '\n' + result('a') + '\n'
+  const reads: number[] = []
+  const $ = fake$({
+    session: { info: async () => ({ transcriptPath: '/big.jsonl' }) },
+    fs: {
+      stat: async () => ({ size: 40 * 1048576 }),
+      read: async (_p: string, o: any) => {
+        reads.push(o.length)
+        if (o.length > 5 * 1048576) throw new Error('too much for one read')
+        return 'x'.repeat(10) + '\n' + body
+      },
+    },
+  })
+  await setSession($, '/work', '/home/u')
+  await replayHistory($)
+  expect(reads).toEqual([16 * 1048576, 4 * 1048576]) // it asked for less when the first was refused
+  expect(snapshot(NOW).tools.counts.find((t: any) => t.name === 'Bash').ok).toBe(1)
+  resetDeck()
+})
+
+test('a session under way starts with its figures: context, limits, cost, cache and the model', async () => {
+  applyOptions({})
+  resetDeck()
+  const $ = fake$({
+    session: {
+      usage: async () => ({ startedAt: 500, context: { tokens: 60000, window: 200000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 42 }], cost: { usd: 2.5 }, promptCache: { isWarm: true, expiresAt: 61000, ttl: '5m' } }),
+      model: async () => 'claude-sonnet-5-5',
+    },
+  })
+  await primeUsage($)
+  const v = snapshot(1000)
+  expect(v.ctx.pct).toBe(30) // from tokens over the window, when no percent is given
+  expect(v.limits[0].pct).toBe(42)
+  expect(v.cost).toBe(2.5)
+  expect(v.cache.warm).toBe(true)
+  expect(v.model).toBe('Sonnet 5.5')
+  // the model already known is not overwritten, and a failing usage leaves everything as it was
+  resetDeck()
+  const $2 = fake$({ session: { usage: async () => { throw new Error('no') }, model: async () => 'claude-opus-5-5' } })
+  await primeUsage($2)
+  expect(snapshot(1000).model).toBe('Opus 5.5')
+  expect(snapshot(1000).ctx.pct).toBe(0)
+  resetDeck()
 })

@@ -9,6 +9,7 @@ import { encodePng } from './png.js'
 import { CW } from './px.js'
 import { toBase64 } from './b64.js'
 import { parseTranscript, tailLines, stripAnsi } from './shells.js'
+import { replayTranscript } from './replay.js'
 
 export const DECK_PANE = 'deck'
 const MAX_LOG = 40
@@ -68,6 +69,8 @@ function freshState() {
     shells: new Map(),
     shellOpen: new Set(),
     shellsSeeded: false,
+    replayed: false,
+    replayPartial: false,
     compactions: [],
     gate: [],
     receipt: null,
@@ -228,7 +231,13 @@ function wallNow() {
 
 // ---------------------------------------------------------------- session facts
 
-export async function setSession($, cwd) {
+// where the session runs and the user's home, for reading paths back out of the transcript
+let sessionCwd = ''
+let sessionHome = ''
+
+export async function setSession($, cwd, home) {
+  sessionCwd = String(cwd || '')
+  sessionHome = String(home || '')
   // When the session truly began (a resumed session counts from its first launch), in the same
   // milliseconds as $.clock.now(); this module's own start only if the engine does not say
   state.startedAt = await $.clock.now()
@@ -321,6 +330,91 @@ export function findTitle(text) {
 // Read the title from the end of the transcript, then from its start. The generated title is
 // written early and repeated, but a name set with --name or /rename may lie outside the last chunk,
 // so a title that is not a custom one never ends the search. A long transcript is never read whole.
+// ---------------------------------------------------------------- a session that is already under way
+
+// The dashboard hears events, and a mod hears an event only while it is loaded: a session that is reopened,
+// resumed, cleared or reloaded would show nothing until something happens. Two things fill it at once.
+//
+// 1. The engine's own answer, `$.session.usage()` (context, plan limits, cost, prompt cache) and the model.
+//    Official interface, and exactly what a measure event carries, so it goes through the same handler.
+export async function primeUsage($) {
+  try {
+    const u = await $.session.usage()
+    if (u && u.context) {
+      const c = u.context
+      const percent = Number.isFinite(c.percent) ? c.percent : c.window > 0 && Number.isFinite(c.tokens) ? (c.tokens / c.window) * 100 : 0
+      await onMeasure($, { context: { percent, tokens: c.tokens ?? 0, window: c.window ?? 0 }, rateLimits: Array.isArray(u.rateLimits) ? u.rateLimits : undefined, cost: u.cost, promptCache: u.promptCache })
+    }
+  } catch (err) {
+    // the figures arrive with the first measure instead
+  }
+  try {
+    const id = await $.session.model()
+    if (id && state.model === '') {
+      state.model = prettyModel(id)
+      await touch($)
+    }
+  } catch (err) {
+    // the model arrives with the first turn instead
+  }
+}
+
+// 2. The transcript: which tools ran, the last todo list, the markdown files touched, the edits and the
+//    compactions. Read once per load, only when nothing live has been heard yet, from the last 16 MiB at most
+//    (a longer session is counted from there, and `replayPartial` says so). The transcript is a file format, not
+//    an official API: if it cannot be read or understood, the dashboard simply starts empty as it always did.
+const REPLAY_SIZES = [16, 4, 1].map((m) => m * 1048576)
+export async function replayHistory($) {
+  if (state.replayed) return
+  state.replayed = true
+  try {
+    const info = await $.session.info()
+    const path = info && info.transcriptPath
+    if (!path) return
+    const size = (await $.fs.stat(path)).size
+    let text = null
+    let start = 0
+    for (const bytes of REPLAY_SIZES) {
+      start = Math.max(0, size - bytes)
+      try {
+        text = await $.fs.read(path, { offset: start, length: size - start })
+        break
+      } catch (err) {
+        text = null // too much for one read: try less
+      }
+    }
+    if (text === null) return
+    // events heard while this was reading are already in the state: do not count the same things twice
+    if (state.tools.counts.size > 0 || state.docs.length > 0 || state.changes.files.size > 0) return
+    const now = await $.clock.now()
+    const r = replayTranscript(text, start > 0, sessionCwd, sessionHome)
+    for (const [name, t] of r.tools) state.tools.counts.set(toolLabel(name), { ok: t.ok, fail: t.fail, at: t.at || now })
+    for (const d of r.docs) addDoc(d.path, d.kind, d.at || now)
+    for (const ed of r.edits) {
+      const lines = patchLines(ed.tool, ed.out)
+      if (!lines || lines.added + lines.removed === 0) continue
+      state.changes.added += lines.added
+      state.changes.removed += lines.removed
+      if (lines.file) {
+        const f = state.changes.files.get(lines.file) || { added: 0, removed: 0 }
+        f.added += lines.added
+        f.removed += lines.removed
+        state.changes.files.set(lines.file, f)
+      }
+    }
+    if (r.todos) {
+      const done = r.todos.filter((t) => t && t.status === 'completed').length
+      const active = r.todos.find((t) => t && t.status === 'in_progress')
+      state.todos = { done, total: r.todos.length, current: clean(active ? active.activeForm || active.content : '', 80) }
+    }
+    state.compactions = r.compactions.slice(-20).map((c) => ({ at: c.at || now, trigger: 'earlier', before: null, after: null }))
+    state.replayPartial = start > 0
+    await touch($)
+  } catch (err) {
+    // the dashboard starts empty, as it did before this existed
+  }
+}
+
 // ---------------------------------------------------------------- background shells
 
 const QUIET_AFTER_MS = 15 * 60000 // a running shell whose output has not moved this long is only "quiet"
@@ -684,7 +778,11 @@ function docName(path, type) {
 
 // A markdown file was read or written, anywhere: rules, skills, CLAUDE.md, memory and the rest
 export async function onDoc($, path, kind) {
-  const now = await $.clock.now()
+  addDoc(path, kind, await $.clock.now())
+  await touch($)
+}
+
+function addDoc(path, kind, now) {
   const type = docType(path)
   const known = state.docs.find((d) => d.path === path)
   if (known) {
@@ -700,7 +798,6 @@ export async function onDoc($, path, kind) {
   }
   if (kind === 'write') state.docsTotals.write += 1
   else state.docsTotals.read += 1
-  await touch($)
 }
 
 export async function onAgentSpawn($, e, started) {

@@ -11,10 +11,16 @@ A live dashboard for Claude Code, in a side pane. It shows what claude-hud shows
 <sub>An illustration: dashlight docked beside a conversation in a Ghostty window, composed from the built-in demo render (the DEMO tag is left on). The conversation is made up. It is not a screenshot of a real session.</sub>
 
 <p align="center">
-  <a href="docs/dashlight-demo.mp4"><img src="docs/dashlight-demo-poster.jpg" alt="Play the 42 second film of dashlight" width="720"></a>
+  <img src="docs/demo.gif" alt="the pane running the built-in demo for 34 seconds" width="460">
 </p>
 
-<sub>The film: 42 seconds, with music. Click to play; GitHub plays the MP4 in its file viewer. The pane in it is the plugin's own renderer playing the built-in demo, not a recording, and the music is an original piece synthesised for it. Nothing in it is from a real session.</sub>
+<sub>The built-in `/deck-demo` run, 34 seconds, as it loops (no sound). Nothing moves except what is inside the boxes: that is deliberate (see "Good to know").</sub>
+
+<p align="center">
+  <a href="docs/dashlight-demo.mp4"><img src="docs/dashlight-demo-poster.jpg" alt="The 42 second film, with music" width="360"></a>
+</p>
+
+<sub>The 42 second film, with music: [open or download the MP4](docs/dashlight-demo.mp4). GitHub does not play it inside the page, so the animation above is the pane alone and this is the film. The pane in the film is the plugin's own renderer playing the built-in demo, not a recording, and the music is an original piece synthesised for it. Nothing in it is from a real session.</sub>
 
 <p align="center">
   <img src="docs/preview-dark.png" alt="dashlight on a dark terminal" width="330">
@@ -120,6 +126,7 @@ In `/config`, under the plugin's name. A change applies in a new session, or aft
 ## Good to know
 
 - **The layout does not follow the data.** Where each box is and how big it is depends on the pane's size and your switches, not on what the session is doing. A box with nothing in it says so in dim text (`no subagents running`, `no checks yet`, `waiting for a task`), and an agent appearing, a tool starting or the advisor consulting only fills the box, so nothing moves. The cost is some empty space.
+- **A session already under way starts with its figures.** Opening, resuming, clearing or reloading starts the dashboard empty, because it is built from events and hears one only while it is loaded. So at the start it asks the engine for the context, plan limits, cost, prompt cache and model, and reads the session's transcript back for the tools that ran, the last todo list, the markdown files touched, the edits and the compactions. The transcript is a file format, not an official API, and only its last 16 MiB are read: a longer session is counted from there. If it cannot be read the dashboard starts empty, as it did before.
 - **Contrast and shape.** Following the contrast table in Apple's Human Interface Guidelines (accessibility: text up to 17 pt needs 4.5:1), every text colour in every palette reaches 4.5:1 against the card, measured on the palette's own background (or with `background` set to `solid`, in any terminal). With the transparent background your terminal's colour is behind the card, and Claude Code does not tell a mod what that is, so the figure holds when the terminal matches the palette. Colours of the editor-theme presets that fell short are lightened or darkened just enough, so a preset is close to its theme but not identical. A colour you set yourself (`color_*`) is yours and is not adjusted. Permission checks differ by shape as well as colour (solid, solid with a hole, half-filled, outlined with a slash), as the guidelines ask for more than colour alone.
 - **Figures dashlight computes itself.** Lines changed come from the patches Edit and Write report, subagents included; MultiEdit and notebook edits report no patch and are not counted, so the figure can differ from Claude Code's own. Cache hit rate, the 5 hour forecast and the trend lines are also derived by dashlight from what the session reports.
 - **`auto` theme** follows Claude Code's light theme only. Claude Code does not tell a mod the terminal's real background, so if the colours look wrong, set `theme` yourself.

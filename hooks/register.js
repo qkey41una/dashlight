@@ -25,6 +25,8 @@ import {
   onSessionState,
   onShellPress,
   refreshTranscript,
+  primeUsage,
+  replayHistory,
   onDoc,
   setSession,
   setEnv,
@@ -96,6 +98,8 @@ function refreshOnOpen($) {
   $.clock.after(20, () => loadEnv($).catch(() => {}))
   $.clock.after(40, () => refreshTitle($).catch(() => {}))
   $.clock.after(60, () => refreshTranscript($).catch(() => {}))
+  $.clock.after(80, () => primeUsage($).catch(() => {}))
+  $.clock.after(120, () => replayHistory($).catch(() => {}))
 }
 
 export function register(on, options) {
@@ -144,11 +148,14 @@ export function register(on, options) {
         TMUX: await $.env.get('TMUX'),
         SSH_CONNECTION: await $.env.get('SSH_CONNECTION'),
       })
-      await setSession($, workDir)
+      await setSession($, workDir, homeDir)
       // Delayed work must not leave an unhandled rejection behind
       $.clock.after(150, () => loadEnv($).catch(() => {}))
       $.clock.after(400, () => refreshTitle($).catch(() => {}))
       $.clock.after(450, () => refreshTranscript($).catch(() => {}))
+      // a session already under way (reopened, resumed, reloaded) starts with its figures, not with nothing
+      $.clock.after(250, () => primeUsage($).catch(() => {}))
+      $.clock.after(600, () => replayHistory($).catch(() => {}))
     } catch (err) {
       // display only
     }
@@ -194,7 +201,11 @@ export function register(on, options) {
       // Runs when the tool throws too (result is undefined then), so a call never stays "running"
       try {
         if (result !== undefined && !isDenied(result) && result.isError !== true) {
-          for (const [raw, kind, dir] of touched(e)) await onDoc($, absPathOf(raw, dir), kind)
+          for (const [raw, kind, dir] of touched(e)) {
+            const abs = absPathOf(raw, dir)
+            // a path with a variable we could not expand ($S/notes.md) is not a file
+            if (!abs.includes('$')) await onDoc($, abs, kind)
+          }
         }
       } catch (err) {
         // Never let the display break a tool call
