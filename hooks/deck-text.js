@@ -2,7 +2,7 @@
 // asks for it). It draws the same view as the picture, with the same colours and switches, using
 // only Box and Text, so it works anywhere Claude Code does.
 import { COLORS, settings, hex } from './settings.js'
-import { shortSpan, cachePill, trendScale, turnPieces } from './deck-img.js'
+import { shortSpan, cachePill, trendScale, turnPieces, money } from './deck-img.js'
 
 const C = COLORS
 
@@ -42,7 +42,7 @@ export function textRows(els, v, now) {
   if (v.project) tail.push(v.project)
   if (f.git && v.branch) tail.push(v.branch + (v.dirty ? '*' : ''))
   if (v.elapsedMs !== null && v.elapsedMs !== undefined) tail.push(shortSpan(v.elapsedMs))
-  if (v.cost !== null && v.cost !== undefined) tail.push('$' + (Number(v.cost) || 0).toFixed(2))
+  if (f.cost && v.cost !== null && v.cost !== undefined) tail.push(money(v.cost))
   if (v.demo) tail.push('DEMO')
   out.push(row([...head, ['   ' + tail.join('  '), C.soft]]))
 

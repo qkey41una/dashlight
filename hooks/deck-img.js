@@ -128,6 +128,10 @@ function banner(img, x, y, S) {
   return top - y
 }
 
+// The session's cost is Claude Code's own estimate at list price, not a bill, and inside a plan it is
+// not charged at all: so it is always shown with a ~ in front
+export const money = (n) => '~$' + (Number(n) || 0).toFixed(2)
+
 // "42s" under a minute, then as shortSpan: for a turn's length
 export function spanText(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return ''
@@ -223,8 +227,8 @@ export function turnPieces(r, changes) {
   if (r.spawns > 0) {
     add(r.spawns + ' agent' + (r.spawns === 1 ? '' : 's'), C2.soft)
   }
-  if (r.cost !== null && r.cost >= 0.005) {
-    add('$' + r.cost.toFixed(2), C2.text)
+  if (settings.features.cost && r.cost !== null && r.cost >= 0.005) {
+    add(money(r.cost), C2.text)
   }
   const total = settings.features.changes && changes ? [['all ', C2.dim], ['+' + changes.added, C2.green, true], [' -' + changes.removed, C2.red, true], [' ' + changes.files + (changes.files === 1 ? ' file' : ' files'), C2.dim]] : null
   return { main, total }
@@ -553,8 +557,8 @@ function header(img, view, w) {
     text(img, 'DEMO', rx, y, C.amber, 1, true)
     rx -= 10
   }
-  if (view.cost !== null && view.cost !== undefined) {
-    const t = '$' + (Number(view.cost) || 0).toFixed(2)
+  if (settings.features.cost && view.cost !== null && view.cost !== undefined) {
+    const t = money(view.cost)
     rx -= textWidth(t)
     text(img, t, rx, y, C.text)
     rx -= 12

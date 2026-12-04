@@ -57,6 +57,7 @@ export const FEATURE_OPTIONS = {
   show_forecast: 'forecast',
   show_trends: 'trends',
   show_receipt: 'receipt',
+  show_cost: 'cost',
   show_gate: 'gate',
   show_changes: 'changes',
   show_session_name: 'session',
@@ -81,7 +82,7 @@ export const settings = {
   fps: 10,
   paneColumns: 64, // how wide the dashboard asks the side pane to be
   alerts: { context: 85, limit: 90 }, // a toast when a figure crosses this percent; 0 turns it off
-  features: { receipt: true, gate: true, changes: true, band: true, cache: true, forecast: true, trends: true, session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
+  features: { cost: true, receipt: true, gate: true, changes: true, band: true, cache: true, forecast: true, trends: true, session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
 }
 
 // "#d97757" or "d97757" to a number, or null when it is not six hex digits

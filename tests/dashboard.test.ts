@@ -62,7 +62,7 @@ import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolS
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
-import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan } from '../hooks/deck-img.js'
+import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan, money } from '../hooks/deck-img.js'
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
@@ -1161,7 +1161,7 @@ test('the turn row says what happened, drops the session total first, and each p
   const r = { live: false, durationMs: 42000, calls: 12, edits: 3, errors: 1, spawns: 1, added: 45, removed: 12, denied: 2, cost: 0.31 }
   const p = turnPieces(r, { added: 120, removed: 34, files: 4 })
   const main = p.main.map((x: any) => x[0]).join('')
-  expect(main).toBe('42s 12 tools · 3 edits +45 -12 · 1 err · 2 denied · 1 agent · $0.31')
+  expect(main).toBe('42s 12 tools · 3 edits +45 -12 · 1 err · 2 denied · 1 agent · ~$0.31')
   expect(p.total.map((x: any) => x[0]).join('')).toBe('all +120 -34 4 files')
   applyOptions({ show_changes: false })
   expect(turnPieces(r, { added: 1, removed: 1, files: 1 }).total).toBe(null)
@@ -1252,4 +1252,19 @@ test('the demo tells one story: the turn runs, edits land with the log, the rece
   expect(end.gate.cells.length).toBeLessThanOrEqual(40)
   // the receipt stays put once the run is over
   expect(demoState(33).receipt.durationMs).toBe(27000)
+})
+
+test('the cost is always an estimate: shown with a ~, and hidden by its switch', async () => {
+  applyOptions({})
+  expect(money(54.664)).toBe('~$54.66')
+  expect(money(undefined)).toBe('~$0.00')
+  const r = { live: false, durationMs: 1000, calls: 1, edits: 0, errors: 0, spawns: 0, added: 0, removed: 0, denied: 0, cost: 0.31 }
+  expect(turnPieces(r, null).main.map((x: any) => x[0]).join('')).toContain('~$0.31')
+  applyOptions({ show_cost: false })
+  expect(turnPieces(r, null).main.map((x: any) => x[0]).join('')).not.toContain('$')
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
+  expect(textRows({ Box: el('Box'), Text: el('Text') }, demoState(14), 14000).map(flat).join('\n')).not.toContain('$')
+  applyOptions({})
+  expect(textRows({ Box: el('Box'), Text: el('Text') }, demoState(14), 14000).map(flat).join('\n')).toContain('~$')
 })
