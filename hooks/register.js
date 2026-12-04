@@ -1,0 +1,248 @@
+// The agent dashboard for Claude Code: a live panel with the model, context, plan limits, tools,
+// todos, agents and the markdown files Claude reads. Every hook here only watches: it lets the
+// event through first and records it afterwards, and a failure in the display is swallowed, so it
+// can never change what a tool, turn or agent does.
+import { scanEnv } from './env.js'
+import { bashNotes } from './bash-notes.js'
+import { settings, applyOptions, resolveRenderer } from './settings.js'
+import {
+  DECK_PANE,
+  startDemo,
+  stopDemo,
+  paneTree,
+  onTurnStart,
+  onTurnStep,
+  onStepDone,
+  onAgentSpawn,
+  onTurnComplete,
+  onMeasure,
+  onAppend,
+  isDenied,
+  onToolStart,
+  onToolEnd,
+  onDoc,
+  setSession,
+  setEnv,
+  refreshGit,
+} from './deck-live.js'
+
+const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+
+let homeDir = ''
+let workDir = ''
+let configDir = ''
+
+// Collapse `//`, `.` and `..` in an absolute path
+function normalizePath(path) {
+  const out = []
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part === '..') out.pop()
+    else out.push(part)
+  }
+  return '/' + out.join('/')
+}
+
+// The absolute path a touched file means: relative paths are from the session's folder
+function absPathOf(raw) {
+  let s = raw.replace(/^['"`]+|['"`,;:)]+$/g, '')
+  if (s.startsWith('~/')) s = homeDir + s.slice(1)
+  s = s.replace(/^\$\{?HOME\}?(?=\/)/, homeDir)
+  return normalizePath(s.startsWith('/') ? s : workDir + '/' + s)
+}
+
+// The markdown files an event touches, and whether it read or wrote them
+function touched(e) {
+  const out = []
+  const kind = WRITE_TOOLS.has(e.tool) ? 'write' : 'read'
+  for (const key of ['file_path', 'path', 'notebook_path']) {
+    if (typeof e[key] === 'string' && e[key].toLowerCase().endsWith('.md')) out.push([e[key], kind])
+  }
+  if (e.tool === 'Bash' && typeof e.command === 'string') {
+    for (const [word, k] of bashNotes(e.command)) out.push([word, k])
+  }
+  return out
+}
+
+// What the user has configured, counted as claude-hud counts it, plus the git branch
+async function loadEnv($) {
+  try {
+    setEnv(await scanEnv($, homeDir, workDir, configDir))
+  } catch (err) {
+    setEnv(null)
+  }
+  await refreshGit($, workDir)
+}
+
+export function register(on, options) {
+  // Colours, switches and the background. The theme is refined at session start, when Claude Code's
+  // own theme can be read; until then "auto" is dark.
+  applyOptions(options)
+
+  on('session.start', async ($, e, next) => {
+    // Set-up is for the display only: whatever goes wrong here, the session still starts
+    try {
+      // Each command is registered on its own, so one that is refused cannot stop the others
+      const commands = [
+        { name: 'deck', description: 'Open the live agent dashboard' },
+        { name: 'deck-full', description: 'Open the agent dashboard across the whole window' },
+        { name: 'deck-demo', description: 'Play a scripted run on the agent dashboard' },
+      ]
+      for (const spec of commands) {
+        try {
+          await $.command.register(spec)
+        } catch (err) {
+          await $.ui.log('dashlight: could not register /' + spec.name + ': ' + String((err && err.message) || err).slice(0, 160))
+        }
+      }
+      const home = (await $.env.get('HOME')) || ''
+      homeDir = home.replace(/\/+$/, '')
+      configDir = ((await $.env.get('CLAUDE_CONFIG_DIR')) || homeDir + '/.claude').replace(/\/+$/, '')
+      // The session's own folder, from the event; PWD only if the event has none
+      workDir = (typeof e.cwd === 'string' && e.cwd !== '' ? e.cwd : (await $.env.get('PWD')) || homeDir).replace(/\/+$/, '')
+      // "auto" theme follows Claude Code's own light or dark theme
+      try {
+        const rowsList = await $.config.list()
+        const themeRow = rowsList.find((row) => row.key === 'theme')
+        applyOptions(options, themeRow ? String(themeRow.value) : undefined)
+      } catch (err) {
+        // keep the dark default
+      }
+      // What the terminal can draw: pictures for Ghostty, kitty and WezTerm, text elsewhere
+      settings.detected = resolveRenderer('auto', {
+        TERM_PROGRAM: await $.env.get('TERM_PROGRAM'),
+        TERM: await $.env.get('TERM'),
+        KITTY_WINDOW_ID: await $.env.get('KITTY_WINDOW_ID'),
+        GHOSTTY_RESOURCES_DIR: await $.env.get('GHOSTTY_RESOURCES_DIR'),
+        TMUX: await $.env.get('TMUX'),
+        SSH_CONNECTION: await $.env.get('SSH_CONNECTION'),
+      })
+      await setSession($, workDir)
+      // Delayed work must not leave an unhandled rejection behind
+      $.clock.after(150, () => loadEnv($).catch(() => {}))
+    } catch (err) {
+      // display only
+    }
+    return next(e)
+  })
+
+  // The pane's own background follows the dashboard's: transparent lets the terminal show through
+  const paneOptions = () => (settings.background === 'transparent' ? { backgroundColor: 'transparent' } : {})
+
+  on('command.run', { command: 'deck' }, async ($) => {
+    stopDemo($)
+    $.clock.after(20, () => loadEnv($).catch(() => {}))
+    await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: 100, ...paneOptions() })
+    return {}
+  })
+
+  on('command.run', { command: 'deck-full' }, async ($) => {
+    stopDemo($)
+    await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, placement: 'full', ...paneOptions() })
+    return {}
+  })
+
+  on('command.run', { command: 'deck-demo' }, async ($) => {
+    await $.ui.open({ id: DECK_PANE, title: 'Dashboard', focus: true, closeOnEscape: true, rows: 46, columns: 100, ...paneOptions() })
+    await startDemo($)
+    return {}
+  })
+
+  // Observe only: show the call as running, let it run, then record what it touched
+  on('tool.call', async ($, e, next) => {
+    try {
+      await onToolStart($, e)
+    } catch (err) {
+      // display only
+    }
+    let result
+    try {
+      result = await next(e)
+    } finally {
+      // Runs when the tool throws too (result is undefined then), so a call never stays "running"
+      try {
+        if (result !== undefined && !isDenied(result) && result.isError !== true) {
+          for (const [raw, kind] of touched(e)) await onDoc($, absPathOf(raw), kind)
+        }
+      } catch (err) {
+        // Never let the display break a tool call
+      }
+      try {
+        await onToolEnd($, e, result)
+      } catch (err) {
+        // display only
+      }
+    }
+    return result
+  })
+
+  on('turn.start', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      await onTurnStart($, e)
+    } catch (err) {
+      // display only
+    }
+    return result
+  })
+
+  on('turn.step', async function* ($, e, next) {
+    try {
+      await onTurnStep($, e)
+    } catch (err) {
+      // display only
+    }
+    const result = yield* next(e)
+    try {
+      await onStepDone($, e, result)
+    } catch (err) {
+      // display only
+    }
+    return result
+  })
+
+  on('agent.spawn', async ($, e, next) => {
+    const started = await next(e)
+    try {
+      await onAgentSpawn($, e, started)
+    } catch (err) {
+      // display only
+    }
+    return started
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    try {
+      await onTurnComplete($, e)
+      if (e.agentId === undefined) $.clock.after(50, () => refreshGit($, workDir).catch(() => {}))
+    } catch (err) {
+      // display only
+    }
+    return done
+  })
+
+  on('session.measure', async ($, e, next) => {
+    const done = await next(e)
+    try {
+      await onMeasure($, e)
+    } catch (err) {
+      // display only
+    }
+    return done
+  })
+
+  on('session.append', { door: 'response' }, async ($, e, next) => {
+    try {
+      await onAppend($, e)
+    } catch (err) {
+      // display only
+    }
+    return next(e)
+  })
+
+  on('ui.render', { component: 'Pane' }, async ($, e, next) => {
+    if (e.requestId !== DECK_PANE) return next(e)
+    return paneTree($, e)
+  })
+}

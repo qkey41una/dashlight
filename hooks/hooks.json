@@ -1,0 +1,4 @@
+{
+  "description": "dashlight hooks module",
+  "modules": ["./register.js"]
+}

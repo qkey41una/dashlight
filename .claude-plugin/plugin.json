@@ -1,0 +1,146 @@
+{
+  "name": "dashlight",
+  "version": "0.5.0",
+  "description": "dashlight: a live dashboard for Claude Code. Model, context, plan limits, tools, todos, agents and the markdown files Claude reads, in one panel",
+  "author": {
+    "name": "kyson"
+  },
+  "userConfig": {
+    "theme": {
+      "type": "string",
+      "title": "Colour theme",
+      "description": "Colours for the dashboard. auto follows Claude Code's own light or dark theme",
+      "default": "auto",
+      "options": [
+        "auto",
+        "dark",
+        "light"
+      ]
+    },
+    "background": {
+      "type": "string",
+      "title": "Dashboard background",
+      "description": "transparent lets the terminal show through; solid paints the theme's own background",
+      "default": "transparent",
+      "options": [
+        "transparent",
+        "solid"
+      ]
+    },
+    "renderer": {
+      "type": "string",
+      "title": "How to draw the dashboard",
+      "description": "image draws a real picture (Ghostty, kitty, WezTerm); text works in any terminal; auto picks by terminal",
+      "default": "auto",
+      "options": [
+        "auto",
+        "image",
+        "text"
+      ]
+    },
+    "fps": {
+      "type": "number",
+      "title": "Animation frames per second",
+      "description": "How often the dashboard redraws while something is working. Lower it if it feels heavy",
+      "default": 10,
+      "min": 1,
+      "max": 30
+    },
+    "show_banner": {
+      "type": "boolean",
+      "title": "Show the CLAUDE CODE banner",
+      "description": "Big pixel letters at the top, only when the pane is tall",
+      "default": true
+    },
+    "show_limits": {
+      "type": "boolean",
+      "title": "Show plan limits",
+      "description": "The 5 hour and 7 day bars with their reset times",
+      "default": true
+    },
+    "show_config_counts": {
+      "type": "boolean",
+      "title": "Show CLAUDE.md, rules, MCP and hooks counts",
+      "description": "Counted the same way claude-hud counts them",
+      "default": true
+    },
+    "show_tools": {
+      "type": "boolean",
+      "title": "Show tool counts",
+      "description": "Bash x17, Read x2 and the tool running now",
+      "default": true
+    },
+    "show_todos": {
+      "type": "boolean",
+      "title": "Show todo progress",
+      "description": "The task in progress and how far through the list",
+      "default": true
+    },
+    "show_git": {
+      "type": "boolean",
+      "title": "Show git branch",
+      "description": "The branch, with * when the tree has changes",
+      "default": true
+    },
+    "show_advisor": {
+      "type": "boolean",
+      "title": "Show the advisor card",
+      "description": "Whether Claude is consulting its advisor",
+      "default": true
+    },
+    "show_agents": {
+      "type": "boolean",
+      "title": "Show subagent cards",
+      "description": "One card for each subagent",
+      "default": true
+    },
+    "show_docs": {
+      "type": "boolean",
+      "title": "Show markdown files read",
+      "description": "The .md files Claude read or saved",
+      "default": true
+    },
+    "show_log": {
+      "type": "boolean",
+      "title": "Show the event log",
+      "description": "Prompts, spawns, edits and errors under the picture",
+      "default": true
+    },
+    "color_main": {
+      "type": "string",
+      "title": "Colour: main session",
+      "description": "A six digit hex such as #d97757. Empty uses the theme",
+      "default": ""
+    },
+    "color_advisor": {
+      "type": "string",
+      "title": "Colour: advisor",
+      "description": "A six digit hex such as #9d8cff. Empty uses the theme",
+      "default": ""
+    },
+    "color_checker": {
+      "type": "string",
+      "title": "Colour: checker agent",
+      "description": "A six digit hex such as #4ea1ff. Empty uses the theme",
+      "default": ""
+    },
+    "color_swarm": {
+      "type": "string",
+      "title": "Colour: swarm agents",
+      "description": "A six digit hex such as #3fe08a. Empty uses the theme",
+      "default": ""
+    },
+    "color_error": {
+      "type": "string",
+      "title": "Colour: errors",
+      "description": "A six digit hex such as #ff5c5c. Empty uses the theme",
+      "default": ""
+    },
+    "color_warn": {
+      "type": "string",
+      "title": "Colour: warnings",
+      "description": "A six digit hex such as #ffc24b. Empty uses the theme",
+      "default": ""
+    }
+  }
+}

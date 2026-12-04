@@ -1,0 +1,43 @@
+---
+name: dashboard-guide
+description: Explains and troubleshoots the live agent dashboard pane. Use when the user asks what the dashboard shows, why a number differs from claude-hud, why the background is not transparent, how to switch a part or a colour, or how to open it.
+---
+
+# dashlight
+
+A Claude Code mod that draws a live dashboard in a pane. It only watches: it never changes what a tool, turn or agent does.
+
+## Commands
+
+- `/deck` opens the dashboard beside or above the prompt.
+- `/deck-full` uses the whole window.
+- `/deck-demo` plays a 34 second scripted run, marked DEMO, to check the look and the animation.
+
+## What it shows
+
+- Model and version, effort, project, git branch (`*` when the tree has changes), session time and cost. A model switch is shown for 40 seconds.
+- Context, and every plan limit the session reports (5 hour, 7 day) with the time until it resets. With no limits reported it says so.
+- Counts of CLAUDE.md files, rules, MCP servers and hooks, counted from the same files and by the same rules as claude-hud.
+- Tool tallies for the main loop (`Bash ×17`, failures apart), the tool running now, and todo progress.
+- The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
+- The advisor, the main session and each subagent, with dots travelling along the links.
+
+It cannot show a session name, because Claude Code does not pass one to mods. The advisor's replies are encrypted, so only the count and timing show; the three consult moments are inferred and say so.
+
+## Settings
+
+Options are under the plugin's name in `/config`:
+
+- `theme` (auto, dark, light), `background` (transparent, solid), `renderer` (auto, image, text), `fps`.
+- One switch per part: banner, limits, config counts, tools, todos, git, advisor, agents, docs, log.
+- Six colour overrides, each a six digit hex such as `#d97757`. A value that is not six hex digits is ignored.
+
+Change a setting only when the user asks. A change applies in a new session, or after `/reload-plugins`.
+
+## When something looks wrong
+
+1. A picture needs a terminal that draws images: Ghostty, kitty or WezTerm. Elsewhere, and under tmux or ssh, `renderer: auto` uses the text version. Set `renderer` to `text` to force it.
+2. If the background shows a dark box instead of the terminal, set `background` to `solid` and report it: the terminal may not honour a picture's transparency.
+3. Numbers for CLAUDE.md, rules, MCP and hooks count the session's own folder, not the git root, exactly as claude-hud does.
+4. Only the main loop's tool calls are counted. A subagent's calls show on its own card.
+5. The picture assumes character cells about 10 by 22 pixels; on a terminal with a different cell shape it stretches slightly.
