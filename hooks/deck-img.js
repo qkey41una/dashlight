@@ -28,10 +28,49 @@ function card(img, x, y, w, h, accent, active) {
     glow: active ? accent : undefined,
     glowAlpha: 0.2,
     glowR: 16,
+    // an edge is information: bright only on what is working, a faint outline on the rest
     stroke: active ? accent : C.line,
-    strokeAlpha: active ? 0.95 : 0.8,
+    strokeAlpha: active ? 0.95 : 0.4,
   })
   if (active) roundRect(img, x + 1, y + 1, w - 2, h - 2, 9, { fill: accent, fillAlpha: 0.05 })
+}
+
+// A gauge: a round track with quarter ticks, the fill, and a small lit point at its head
+function gauge(img, x, y, w, frac, color) {
+  const h = 10
+  bar(img, x, y, w, h, frac, color)
+  const f = Math.max(0, Math.min(1, frac))
+  for (const k of [0.25, 0.5, 0.75]) {
+    const tx = Math.round(x + w * k)
+    for (let yy = y + 3; yy < y + h - 3; yy++) blend(img, tx, yy, C.bg, tx < x + w * f ? 0.28 : 0.5)
+  }
+  const fw = Math.round(w * f)
+  if (fw >= h) {
+    const hx = x + fw - h / 2
+    disc(img, hx, y + h / 2, 1, color, 0, 9, 0.5)
+    disc(img, hx, y + h / 2, 1.9, C.text, 0.9)
+  }
+}
+
+// "153k/1M": tokens in thousands, a million-token window as 1M
+const kilo = (n) => (n >= 1000000 ? Math.round(n / 100000) / 10 + 'M' : Math.round(n / 1000) + 'k')
+
+// One meter: label, gauge, an optional trend line, then two right-aligned columns (the figure, and what
+// goes with it) so the numbers of every row stand in line
+const PCT_W = 4 * CW
+const SEC_W = 8 * CW
+function meterRow(img, x, y, w, m) {
+  const statW = PCT_W + 16 + SEC_W
+  const room = w - 8 * CW - statW - 12
+  // a trend line only if the gauge keeps at least 110px beside it; otherwise the gauge has the room
+  const sw = m.reserveSpark && room - (Math.min(96, Math.floor(w * 0.2)) + 12) >= 110 ? Math.min(96, Math.floor(w * 0.2)) + 12 : 0
+  const bw = Math.max(20, room - sw)
+  text(img, m.label, x, y, C.dim)
+  gauge(img, x + 8 * CW, y + 6, bw, m.frac, m.color)
+  if (m.trend && sw > 0) sparkline(img, x + 8 * CW + bw + 12, y, sw - 12, { ...m.trend, bare: true })
+  const pct = String(m.pct) + '%'
+  text(img, pct, x + w - SEC_W - 16 - textWidth(pct), y, m.pctColor || C.text, 1, true)
+  if (m.secondary) text(img, m.secondary, x + w - textWidth(m.secondary), y, m.secColor || C.dim, 1, Boolean(m.secBold))
 }
 
 function statusDot(img, cx, cy, color, active, now) {
@@ -202,21 +241,21 @@ function hudRows(view, now) {
   const SPARK_W = (w) => Math.min(96, Math.floor(w * 0.2))
 
   // Usage: context, then every rate-limit window
+  const level = (p, base) => (p > 80 ? C.red : p > 60 ? C.amber : base)
   rows.push({
     g: 'usage',
     p: 0,
     h: 1,
     draw(img, x, y, w) {
-      const frac = view.ctx.pct / 100
-      const stat = view.ctx.pct + '%  ' + Math.round(view.ctx.tokens / 1000) + 'k/' + Math.round(view.ctx.window / 1000) + 'k'
-      text(img, 'context', x, y, C.dim)
-      const bx = x + 8 * CW
-      const tr = trendFor('ctx')
-      const sw = hasTrends ? SPARK_W(w) + 12 : 0
-      const bw = Math.max(20, w - 8 * CW - textWidth(stat) - 10 - sw)
-      bar(img, bx, y + 7, bw, 8, frac, frac > 0.8 ? C.red : frac > 0.6 ? C.amber : C.orange)
-      if (tr) sparkline(img, bx + bw + 12, y, SPARK_W(w), { ...tr, bare: true })
-      text(img, stat, x + w - textWidth(stat), y, C.text)
+      meterRow(img, x, y, w, {
+        label: 'context',
+        frac: view.ctx.pct / 100,
+        color: level(view.ctx.pct, C.orange),
+        pct: view.ctx.pct,
+        secondary: kilo(view.ctx.tokens) + '/' + kilo(view.ctx.window),
+        trend: trendFor('ctx'),
+        reserveSpark: hasTrends,
+      })
     },
   })
   if (settings.features.limits && limits.length === 0) {
@@ -239,14 +278,18 @@ function hudRows(view, now) {
         // When it will run out at this pace, if that is before it resets, takes the place of the reset
         const out = settings.features.forecast && l.outInMs ? shortSpan(l.outInMs) : ''
         const reset = shortSpan(l.resetsInMs)
-        const stat = l.pct + '%' + (out ? '  out ' + out : reset ? '  ' + reset : '')
-        text(img, l.label, x, y, C.dim)
-        const tr = trendFor(l.label)
-        const sw = hasTrends ? SPARK_W(w) + 12 : 0
-        const bw = Math.max(20, w - 8 * CW - textWidth(stat) - 10 - sw)
-        bar(img, x + 8 * CW, y + 7, bw, 8, l.pct / 100, l.pct > 80 ? C.red : l.pct > 60 ? C.amber : C.blue)
-        if (tr) sparkline(img, x + 8 * CW + bw + 12, y, SPARK_W(w), { ...tr, bare: true })
-        text(img, stat, x + w - textWidth(stat), y, out ? C.amber : C.text, 1, Boolean(out))
+        meterRow(img, x, y, w, {
+          label: l.label,
+          frac: l.pct / 100,
+          color: level(l.pct, C.blue),
+          pct: l.pct,
+          pctColor: out ? C.amber : C.text,
+          secondary: out ? 'out ' + out : reset,
+          secColor: out ? C.amber : C.dim,
+          secBold: Boolean(out),
+          trend: trendFor(l.label),
+          reserveSpark: hasTrends,
+        })
       },
     })
   }
@@ -317,7 +360,7 @@ function hudRows(view, now) {
             return wd
           }
           const color = it.kind === 'fail' ? C.red : C.green
-          return pill(im, cx, cy, it.text, { color, fill: color, fillAlpha: 0.08, strokeAlpha: 0.45, textColor: it.kind === 'fail' ? C.red : C.soft })
+          return pill(im, cx, cy, it.text, { color, fill: color, fillAlpha: it.kind === 'fail' ? 0.16 : 0.11, strokeAlpha: 0, textColor: it.kind === 'fail' ? C.red : C.soft })
         }, 2)
       },
       // one row, or two when the pills wrap; never more
@@ -450,7 +493,6 @@ function sparkline(img, x, y, w, t) {
 const GROUP_GAP = 12
 const ROW_GAP = 5 // air between the rows of a card
 const CARD_PAD = 10 // above the first row and below the last
-const GROUP_ACCENT = () => ({ usage: C.orange, activity: C.blue, setup: C.dim })
 
 // Which rows of the groups asked for fit in `budget` text rows, lowest priority dropped first, as
 // [{ group, rows }]. A card costs its rows, a little padding, and the gap to the next.
@@ -475,19 +517,16 @@ const cardHeight = (c) => c.rows.reduce((t, r) => t + r.h * CH + ROW_GAP, 0) - R
 // Draw the cards and return the pixel height they took
 function hudCards(img, view, now, x, y, w, plan) {
   const inner = w - 32
-  const accent = GROUP_ACCENT()
   let cy = y
   for (const c of plan) {
     const h = cardHeight(c)
-    roundRect(img, x, cy, w, h, 10, { fill: C.panel, fillAlpha: settings.panelAlpha, stroke: C.line, strokeAlpha: 0.8 })
-    // a short accent on the left edge says which card this is
-    roundRect(img, x + 5, cy + CARD_PAD, 3, Math.max(8, h - 2 * CARD_PAD), 1.5, { fill: accent[c.group], fillAlpha: 0.75 })
+    roundRect(img, x, cy, w, h, 12, { fill: C.panel, fillAlpha: settings.panelAlpha, stroke: C.line, strokeAlpha: 0.4 })
     let ry = cy + CARD_PAD
     c.rows.forEach((r, i) => {
       if (i > 0) {
         for (let dx = 18; dx < w - 14; dx += 1) blend(img, x + dx, ry - Math.ceil(ROW_GAP / 2) - 1, C.line, 0.14)
       }
-      r.draw(img, x + 18, ry, inner)
+      r.draw(img, x + 16, ry, inner)
       ry += r.h * CH + ROW_GAP
     })
     cy += h + GROUP_GAP
@@ -813,14 +852,16 @@ function stackGraph(img, view, now, cols, rows, y0) {
       y += subH + linkH
     })
     if (shown.length === 0 && view.agents.length === 0 && y + 3 * CH <= spaceRows) {
-      roundRect(img, left, y, wCard, 3 * CH, 10, { stroke: C.line, strokeAlpha: 0.7 })
+      // no link to draw here, so the card sits the usual card gap below the main one
+      y -= linkH - GROUP_GAP
+      roundRect(img, left, y, wCard, 3 * CH, 12, { stroke: C.line, strokeAlpha: 0.4 })
       text(img, 'no subagents running', left + 18, y + CH, C.dim)
-      y += 3 * CH + 8
+      y += 3 * CH + GROUP_GAP
     } else {
-      y -= linkH - 8
+      y -= linkH - GROUP_GAP
     }
   } else {
-    y += 8
+    y += GROUP_GAP
   }
 
   // docs in what remains
