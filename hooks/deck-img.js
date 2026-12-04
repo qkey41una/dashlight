@@ -187,7 +187,7 @@ export function turnPieces(r, changes) {
   if (r.cost !== null && r.cost >= 0.005) {
     add('$' + r.cost.toFixed(2), C2.text)
   }
-  const total = settings.features.changes && changes ? [['\u03a3 ', C2.dim], ['+' + changes.added, C2.green, true], [' -' + changes.removed, C2.red, true], [' ' + changes.files + (changes.files === 1 ? ' file' : ' files'), C2.dim]] : null
+  const total = settings.features.changes && changes ? [['all ', C2.dim], ['+' + changes.added, C2.green, true], [' -' + changes.removed, C2.red, true], [' ' + changes.files + (changes.files === 1 ? ' file' : ' files'), C2.dim]] : null
   return { main, total }
 }
 
@@ -260,6 +260,7 @@ function hudRows(view, now) {
           w,
           items,
           (im, cx, cy, it) => {
+            if (it.kind === 'more') return pill(im, cx, cy, it.text, { color: C.dim, strokeAlpha: 0.5 })
             const width = textWidth(it.text) + 16
             roundRect(im, cx, cy, width, CH - 2, (CH - 2) / 2, { stroke: it.tone ? toneColor(it.tone) : C.line, strokeAlpha: it.tone ? 0.7 : 0.9 })
             text(im, it.label, cx + 8, cy - 1, C.dim)
@@ -365,7 +366,7 @@ function hudRows(view, now) {
         const x0 = x + 5 * CW
         const room = Math.max(0, w - 5 * CW - statW - 8)
         const maxCells = Math.floor(room / 12)
-        for (const [i, cell] of g.cells.slice(-maxCells).entries()) {
+        for (const [i, cell] of g.cells.slice(Math.max(0, g.cells.length - maxCells)).entries()) {
           const color = cell.status === 'allowed' ? C.green : cell.status === 'approved' ? C.blue : cell.status === 'pending' ? C.amber : C.red
           const pulse = cell.status === 'pending' ? 0.55 + 0.45 * Math.sin(now / 300) : 1
           roundRect(img, x0 + i * 12, y + 5, 9, 12, 2.5, { fill: color, fillAlpha: (cell.sub ? 0.4 : 0.9) * pulse })

@@ -290,6 +290,10 @@ export function register(on, options) {
 
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
     if (e.requestId !== DECK_PANE) return next(e)
-    return paneTree($, e)
+    try {
+      return await paneTree($, e)
+    } catch (err) {
+      return next(e)
+    }
   })
 }

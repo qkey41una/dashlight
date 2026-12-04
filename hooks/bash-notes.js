@@ -74,7 +74,7 @@ function withoutRedirects(args) {
 
 // A heredoc's body is text, not commands: keep the line that opens it (it may redirect to a file)
 function stripHeredocs(command) {
-  return command.replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, (m) => m.slice(0, m.indexOf('\n')))
+  return command.replace(/(?<!<)<<(?!<)-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, (m) => m.slice(0, m.indexOf('\n')))
 }
 
 // The value of a flag such as `-C dir`

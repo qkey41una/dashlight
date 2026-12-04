@@ -24,6 +24,11 @@ let lastEventAt = 0
 let busy = false
 let slowTimer = null
 let toolSeq = 0
+
+// A call that may return a promise: one that rejects must not go unhandled
+function quiet(p) {
+  return p && typeof p.catch === 'function' ? p.catch(() => {}) : p
+}
 let lastLayout = null
 const IDLE_STOP_MS = 600000
 
@@ -84,7 +89,7 @@ export function redact(text) {
   const NAME = '[A-Za-z0-9_]*(?:api[_-]?key|token|secret|password|passwd|authorization|credential)[A-Za-z0-9_]*'
   return (
     text
-      .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, (m) => m.split(/\s+/)[0] + ' ***')
+      .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, (m) => m.split(/\s+/)[0] + ' ***')
       .replace(/\b(sk|pk|rk|ghp|gho|ghs|xox[abp])[-_][A-Za-z0-9_-]{12,}/g, '$1-***')
       // NAME=value, NAME: value, including quoted values and a Bearer/Basic prefix already masked. A
       // count such as max_tokens=4096 is not a secret; a number after any other name still is.
@@ -540,7 +545,7 @@ export async function onTurnComplete($, e) {
     state.main = { status: 'done', task: e.reason === 'answer' ? 'finished · ' + Math.round((e.durationMs || 0) / 1000) + 's' : e.reason ? String(e.reason) : 'stopped', doneAt: now }
     await touch($)
     // Settle to idle after the card's 6 seconds even if nothing else happens
-    $.clock.after(6100, () => $.ui.invalidate('ui.render'))
+    $.clock.after(6100, () => quiet($.ui.invalidate('ui.render')))
     return
   }
   const card = cardOf(e.agentId)
@@ -613,7 +618,7 @@ export function resampleTrend(list, now) {
 // A message on the notification bar, one line per figure so a new one replaces the old
 function alertToast($, text, key) {
   try {
-    $.ui.toast(text, { place: 'bar', key: 'dashlight-' + key, timeoutMs: 10000 })
+    quiet($.ui.toast(text, { place: 'bar', key: 'dashlight-' + key, timeoutMs: 10000 }))
   } catch (err) {
     // display only
   }
@@ -651,6 +656,8 @@ export async function onMeasure($, e) {
     }
   }
   if (e.cost) state.cost = Number(e.cost.usd) || 0
+  // A turn that began before any cost was known takes the first figure as its baseline
+  if (e.cost && state.turn.startedAt !== null && state.turn.costAtStart === null) state.turn.costAtStart = state.cost
   // The prompt cache: whether it is warm and when it goes cold
   if (e.promptCache) state.cache = { isWarm: e.promptCache.isWarm === true, expiresAt: e.promptCache.expiresAt, ttl: e.promptCache.ttl }
   // Every window the plan reports (5 hour, 7 day, spend), kept with its reset time
@@ -866,7 +873,7 @@ function startTimer($) {
       const now = await $.clock.now()
       const v = currentView(now)
       if (text) {
-        $.ui.invalidate('ui.render')
+        quiet($.ui.invalidate('ui.render'))
         if (!needsAnimation(v, now)) stopTimer()
         return
       }
@@ -878,7 +885,7 @@ function startTimer($) {
       const frame = frameSource(v, now, view.cols, view.avail)
       if (frame.rows !== view.rasterRows) {
         // The picture changed height: a full redraw, not a repaint
-        $.ui.invalidate('ui.render')
+        quiet($.ui.invalidate('ui.render'))
         return
       }
       const res = await $.ui.blit({ requestId: DECK_PANE, key: 'deck', source: frame.source })
@@ -900,11 +907,11 @@ function startTimer($) {
 
 // Once a pane is up, redraw every 30 seconds so elapsed time and reset countdowns stay current
 function keepFresh($) {
-  if (slowTimer === null) slowTimer = $.clock.every(30000, () => $.ui.invalidate('ui.render'))
+  if (slowTimer === null) slowTimer = $.clock.every(30000, () => quiet($.ui.invalidate('ui.render')))
 }
 
 async function touch($) {
-  $.ui.invalidate('ui.render')
+  quiet($.ui.invalidate('ui.render'))
   lastEventAt = await $.clock.now()
   if (needsAnimation(viewOf(state, lastEventAt), lastEventAt)) startTimer($)
 }
@@ -912,12 +919,12 @@ async function touch($) {
 export async function startDemo($) {
   demoStart = await $.clock.now()
   startTimer($)
-  $.ui.invalidate('ui.render')
+  quiet($.ui.invalidate('ui.render'))
 }
 
 export function stopDemo($) {
   demoStart = null
-  $.ui.invalidate('ui.render')
+  quiet($.ui.invalidate('ui.render'))
 }
 
 // The current view, for tests
