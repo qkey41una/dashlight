@@ -101,6 +101,7 @@ claude --plugin-dir /path/to/dashlight
 
 ## 需要知道的
 
+- **布局不随数据变化。** 每个框在哪里、多大，只取决于面板大小和你的开关，不取决于会话在做什么。框里没有内容时用淡色字说明（`no subagents running`、`no checks yet`、`waiting for a task`）；子 agent 出现、工具开始运行、顾问开始咨询都只是往框里填内容，框不会动。代价是会有一些空白。
 - **dashlight 自己算的数字。** 改动行数来自 Edit 和 Write 报告的补丁，包括子 agent 的编辑；MultiEdit 和笔记本编辑不报告补丁，没有计入，所以可能和 Claude Code 自己的数字不一致。缓存命中率、5 小时预测和趋势线也是 dashlight 根据会话上报的数据推算的。
 - **`auto` 主题** 只跟随 Claude Code 的浅色主题。Claude Code 不会告诉 mod 终端真实的背景色，颜色看起来不对时，请自己设置 `theme`。
 - **透明** 是图片自带的 alpha 通道。终端如果显示成一块实心的框，把 `background` 设为 `solid`。

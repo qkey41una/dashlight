@@ -101,6 +101,7 @@ In `/config`, under the plugin's name. A change applies in a new session, or aft
 
 ## Good to know
 
+- **The layout does not follow the data.** Where each box is and how big it is depends on the pane's size and your switches, not on what the session is doing. A box with nothing in it says so in dim text (`no subagents running`, `no checks yet`, `waiting for a task`), and an agent appearing, a tool starting or the advisor consulting only fills the box, so nothing moves. The cost is some empty space.
 - **Figures dashlight computes itself.** Lines changed come from the patches Edit and Write report, subagents included; MultiEdit and notebook edits report no patch and are not counted, so the figure can differ from Claude Code's own. Cache hit rate, the 5 hour forecast and the trend lines are also derived by dashlight from what the session reports.
 - **`auto` theme** follows Claude Code's light theme only. Claude Code does not tell a mod the terminal's real background, so if the colours look wrong, set `theme` yourself.
 - **Transparency** is the picture's own alpha. If your terminal shows a solid box instead, set `background` to `solid`.

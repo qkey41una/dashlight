@@ -122,6 +122,13 @@ function meterRow(img, x, y, w, m) {
   if (m.secondary) text(img, m.secondary, x + w - textWidth(m.secondary), y, m.secColor || C.dim, 1, Boolean(m.secBold))
 }
 
+// A subagent slot with nobody in it: the same size as a card, drawn faint, so that an agent appearing
+// fills it instead of adding a box and moving everything below
+function emptySlot(img, x, y, w, h, label) {
+  roundRect(img, x, y, w, h, 12, { stroke: C.line, strokeAlpha: 0.28 })
+  text(img, fit(label, w - 36), x + 18, y + Math.floor((h - CH) / 2), C.dim, 0.7)
+}
+
 function statusDot(img, cx, cy, color, active, now) {
   if (active) {
     const pulse = 0.5 + 0.5 * Math.sin(now / 260)
@@ -348,7 +355,7 @@ function hudRows(view, now) {
   }
 
   // What fills the window
-  if (settings.features.breakdown && view.breakdown) {
+  if (settings.features.breakdown) {
     rows.push({
       g: 'usage',
       // Kept like the bars: it is what the card is for. At a lower priority it came and went as other
@@ -356,22 +363,28 @@ function hudRows(view, now) {
       p: 0,
       h: 2,
       draw(img, x, y, w) {
-        mixRow(img, x, y, w, { ...view.breakdown, compact: view.compact })
+        if (view.breakdown) mixRow(img, x, y, w, { ...view.breakdown, compact: view.compact })
+        else {
+          text(img, 'window', x, y, C.dim)
+          roundRect(img, x + 8 * CW, y + 6, w - 8 * CW, 10, 5, { fill: C.track })
+          text(img, 'reading what fills the window', x + 8 * CW, y + CH, C.dim, 0.8)
+        }
       },
     })
   }
 
   // Configuration counts, counted the way claude-hud counts them, and the prompt cache beside them
   const countItems = []
-  if (view.env && settings.features.env) {
+  if (settings.features.env) {
+    const e = view.env
     countItems.push(
-      { label: 'CLAUDE.md', n: String(view.env.claudeMd) },
-      { label: 'rules', n: String(view.env.rules) },
-      { label: 'MCP', n: view.env.unreadable && view.env.mcp === 0 ? '?' : String(view.env.mcp) },
-      { label: 'hooks', n: String(view.env.hooks) },
+      { label: 'CLAUDE.md', n: e ? String(e.claudeMd) : '-' },
+      { label: 'rules', n: e ? String(e.rules) : '-' },
+      { label: 'MCP', n: e ? (e.unreadable && e.mcp === 0 ? '?' : String(e.mcp)) : '-' },
+      { label: 'hooks', n: e ? String(e.hooks) : '-' },
     )
   }
-  const cache = settings.features.cache ? cachePill(view.cache) : null
+  const cache = settings.features.cache ? cachePill(view.cache) || { label: 'cache', n: '-', tone: 'dim' } : null
   if (cache) countItems.push(cache)
   if (countItems.length > 0) {
     const items = countItems.map((it) => ({ ...it, text: it.label + ' ' + it.n }))
@@ -406,7 +419,7 @@ function hudRows(view, now) {
 
   // Tools: what is running now, then the finished tallies
   const tools = view.tools || { counts: [], running: [] }
-  if (settings.features.tools && (tools.counts.length > 0 || tools.running.length > 0)) {
+  if (settings.features.tools) {
     const maxPill = 24 * CW
     const running = tools.running.slice(0, 2).map((t) => ({ text: '   ' + t.name + (t.detail ? ' ' + t.detail : ''), kind: 'run' }))
     const done = tools.counts.map((t) => ({
@@ -417,8 +430,13 @@ function hudRows(view, now) {
     rows.push({
       g: 'activity',
       p: 1,
-      h: 2,
+      h: 2, // two rows whether there are two pills or twenty
       draw(img, x, y, w) {
+        if (items.length === 0) {
+          text(img, 'tools', x, y, C.dim)
+          text(img, 'none yet', x + 8 * CW, y, C.dim, 0.8)
+          return
+        }
         pillFlow(img, x, y, w, items, (im, cx, cy, it) => {
           if (it.kind === 'more') return pill(im, cx, cy, it.text, { color: C.dim, strokeAlpha: 0.5 })
           if (it.kind === 'run') {
@@ -430,21 +448,22 @@ function hudRows(view, now) {
           return pill(im, cx, cy, it.text, { color, fill: color, fillAlpha: it.kind === 'fail' ? 0.16 : 0.11, strokeAlpha: 0, textColor: it.kind === 'fail' ? C.red : C.soft })
         }, 2)
       },
-      // one row, or two when the pills wrap; never more
-      measure(w) {
-        return layoutPills(items, w, 2).rows
-      },
     })
   }
 
   // The turn: live while it runs, the receipt once it ends. The session's code change is at the right
   // end and is the first piece to go when the row is too narrow.
-  if (settings.features.receipt && view.receipt) {
+  if (settings.features.receipt) {
     rows.push({
       g: 'activity',
       p: 1,
       h: 1,
       draw(img, x, y, w) {
+        if (!view.receipt) {
+          text(img, 'turn', x, y, C.dim)
+          text(img, 'waiting for a task', x + 5 * CW, y, C.dim, 0.8)
+          return
+        }
         const pieces = turnPieces(view.receipt, view.changes)
         text(img, view.receipt.live ? 'turn' : 'last', x, y, C.dim)
         let cx = x + 5 * CW
@@ -468,13 +487,18 @@ function hudRows(view, now) {
   }
 
   // Todos: the task in progress, and how far through the list
-  if (settings.features.todos && view.todos && view.todos.total > 0) {
+  if (settings.features.todos) {
     rows.push({
       g: 'activity',
       p: 2,
       h: 1,
       draw(img, x, y, w) {
         const t = view.todos
+        if (!t || t.total === 0) {
+          text(img, '▸', x, y, C.dim)
+          text(img, 'no todo list', x + CW + 4, y, C.dim, 0.8)
+          return
+        }
         text(img, '▸', x, y, C.orange)
         const stat = '(' + t.done + '/' + t.total + ')'
         text(img, fit(t.current || 'todo list', w - 3 * CW - textWidth(stat)), x + CW + 4, y, C.text)
@@ -484,12 +508,17 @@ function hudRows(view, now) {
   }
   // Permission checks, one small cell each: green allowed by a rule, blue asked and approved, amber
   // waiting for an answer, red denied. Cells from a subagent are fainter.
-  if (settings.features.gate && view.gate) {
+  if (settings.features.gate) {
     rows.push({
       g: 'activity',
       p: 2,
       h: 1,
       draw(img, x, y, w) {
+        if (!view.gate) {
+          text(img, 'gate', x, y, C.dim)
+          text(img, 'no checks yet', x + 5 * CW, y, C.dim, 0.8)
+          return
+        }
         const g = view.gate
         const kinds = [['allowed', C.green], ['approved', C.blue], ['pending', C.amber], ['denied', C.red]].filter(([k]) => g.counts[k] > 0)
         const statW = kinds.reduce((s, [k]) => s + 16 + textWidth(String(g.counts[k])) + 8, 0)
@@ -559,6 +588,11 @@ function sparkline(img, x, y, w, t) {
   disc(img, lx, ly, 2.4, color, 1, 4, 0.3)
 }
 
+// LAYOUT DOES NOT FOLLOW DATA. What is on the screen where, and how big each box is, depends on the
+// pane's size and the user's switches, never on what the session is doing: a card that grew when an agent
+// appeared, a row that came and went with the first tool, made the whole picture jump. Data fills the
+// boxes; an empty box says so in dim text.
+//
 // The HUD is three separate cards with air between them, each about one thing:
 //   usage     context, plan limits, and how both have moved
 //   activity  the turn, tools running and done, the todo in progress, permission checks
@@ -683,9 +717,11 @@ function mainCard(img, x, y, w, h, view, now) {
 }
 
 // Folded to a few rows while idle; opens to show the three moments while it is consulting
+// One height for the card, from the pane alone: folded (a line of text) in a narrow or short pane, with
+// the three moments always shown in a wide one, and room left under it for the docs. Consulting only
+// lights a moment up; it never resizes the card.
 function advisorHeight(view, compact, tight) {
-  if (tight || view.advisor.status !== 'consulting') return 4 * CH
-  return compact ? 8 * CH : 15 * CH
+  return tight || compact ? 4 * CH : 8 * CH
 }
 
 function advisorCard(img, x, y, w, h, view, now, compact, tight) {
@@ -695,7 +731,7 @@ function advisorCard(img, x, y, w, h, view, now, compact, tight) {
   statusDot(img, x + 18, y + 8 + CH / 2 - 2, C.purple, active, now)
   text(img, fit(adv.label + ' · on call', w - 44), x + 32, y + 8, active ? C.purple : C.text, 1, true)
   text(img, fit(w >= 34 * CW ? '/advisor · reads the full session' : '/advisor · full session', w - 32), x + 18, y + 8 + CH, C.dim)
-  if (!active || tight) {
+  if (compact || tight) {
     // Folded: one line, naming the moment that is open while it is consulting
     const lit = adv.chips.find((c) => c.lit)
     const line = active ? 'consulting · ' + (lit ? lit.label : 'reviewing') : 'consults ' + adv.consults + ' · idle'
@@ -704,7 +740,7 @@ function advisorCard(img, x, y, w, h, view, now, compact, tight) {
   }
   let cy = y + 8 + 2 * CH + 8
   adv.chips.forEach((chip) => {
-    const ch = compact ? CH : 2 * CH - 4
+    const ch = CH
     const lit = chip.lit
     roundRect(img, x + 12, cy, w - 24, ch, 8, {
       fill: lit ? C.purple : undefined,
@@ -850,16 +886,14 @@ function wideGraph(img, view, now, cols, rows, y0) {
   link(img, [[PAD + advCols * CW, my], [mainCol * CW, my]], C.purple, advActive, now)
   text(img, 'consult', PAD + advCols * CW + 6, my - CH - 2, advActive ? C.purple : C.dim)
 
-  const shown = pickAgents(view.agents, 3)
-  const n = Math.max(1, shown.length)
+  // a fixed number of slots, from the pane's width alone: an agent takes a slot, it never resizes the rest
+  const n = mainWpx >= 640 ? 3 : 2
+  const shown = pickAgents(view.agents, n)
   const gap = 12
   const cw = Math.floor((mainWpx - gap * (n - 1)) / n)
   const subTop = top + 4 * CH + 3 * CH
   const subH = 6 * CH
-  if (shown.length === 0) {
-    roundRect(img, mainCol * CW, subTop, mainWpx, subH, 10, { stroke: C.line, strokeAlpha: 0.7 })
-    text(img, 'no subagents running', mainCol * CW + 18, subTop + subH / 2 - CH / 2, C.dim)
-  }
+  for (let i = shown.length; i < n; i++) emptySlot(img, mainCol * CW + i * (cw + gap), subTop, cw, subH, i === 0 && view.agents.length === 0 ? 'no subagents running' : 'free slot')
   const fromX = mainCol * CW + Math.floor(mainWpx / 2)
   const fromY = top + 4 * CH
   shown.forEach((a, i) => {
@@ -919,25 +953,25 @@ function stackGraph(img, view, now, cols, rows, y0) {
   mainCard(img, left, y, wCard, mainH, view, now)
   y += mainH
 
-  // agents, as many as fit
+  // agents: a fixed number of slots, from the pane alone (two in a tall pane, else one). An agent that
+  // appears takes a slot; it does not add a card.
   if (f.agents) {
     y += linkH
     const subH = 5 * CH
-    const shown = pickAgents(view.agents, Math.floor((spaceRows - y) / (subH + linkH)))
-    shown.forEach((a) => {
-      link(img, [[lineX, y - linkH], [lineX, y]], accentOf(a.kind), a.status === 'running', now)
-      agentCard(img, left, y, wCard, subH, a, now)
+    const slots = Math.min(rows >= 56 ? 2 : 1, Math.max(0, Math.floor((spaceRows - y) / (subH + linkH))))
+    const shown = pickAgents(view.agents, slots)
+    for (let i = 0; i < slots; i++) {
+      const a = shown[i]
+      if (a) {
+        link(img, [[lineX, y - linkH], [lineX, y]], accentOf(a.kind), a.status === 'running', now)
+        agentCard(img, left, y, wCard, subH, a, now)
+      } else {
+        link(img, [[lineX, y - linkH], [lineX, y]], C.line, false, now)
+        emptySlot(img, left, y, wCard, subH, i === 0 && view.agents.length === 0 ? 'no subagents running' : 'free subagent slot')
+      }
       y += subH + linkH
-    })
-    if (shown.length === 0 && view.agents.length === 0 && y + 3 * CH <= spaceRows) {
-      // no link to draw here, so the card sits the usual card gap below the main one
-      y -= linkH - GROUP_GAP
-      roundRect(img, left, y, wCard, 3 * CH, 12, { stroke: C.line, strokeAlpha: 0.4 })
-      text(img, 'no subagents running', left + 18, y + CH, C.dim)
-      y += 3 * CH + GROUP_GAP
-    } else {
-      y -= linkH - GROUP_GAP
     }
+    y -= linkH - GROUP_GAP
   } else {
     y += GROUP_GAP
   }

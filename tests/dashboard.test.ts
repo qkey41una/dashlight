@@ -1403,11 +1403,11 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '56e71d5d:640x968',
-  'dark-64x44-end': '1434fb82:640x902',
+  'dark-64x44-run': 'baae8233:640x946',
+  'dark-64x44-end': '13308174:640x946',
   'light-64x40-run': 'b5e28a27:640x880',
   'dark-50x26-narrow': 'b70e114d:500x572',
-  'dark-64x40-empty': '63eaa679:640x638',
+  'dark-64x40-empty': '07a7231f:640x880',
   'solid-64x30-run': 'bb7ea00a:640x660',
   // GOLDEN-END
 }
@@ -1818,4 +1818,30 @@ test('the text version has the session name in one place only (the pane adds no 
   const v = { ...demoState(14), sessionName: 'Zebra migration plan' }
   const lines = textRows({ Box: el('Box'), Text: el('Text') }, v, 14000).map(flat)
   expect(lines.filter((l: string) => l.includes('Zebra migration plan')).length).toBe(1)
+})
+
+test('the layout does not follow the data: the picture keeps its size through the whole demo, at every pane size', async () => {
+  applyOptions({ theme: 'dark' })
+  // the moments that matter: empty, agents spawned, a test failing, consulting, a compaction, done
+  for (const [cols, rows] of [[64, 50], [50, 26], [100, 46]]) {
+    const sizes = new Set<string>()
+    for (const t of [0.5, 7, 12, 16, 22, 30]) {
+      const { img } = drawDeckImage(demoState(t), t * 1000, cols, rows, {})
+      sizes.add(img.w + 'x' + img.h)
+    }
+    expect([...sizes], cols + 'x' + rows).toHaveLength(1)
+  }
+  applyOptions({})
+})
+
+test('an agent appearing, or the advisor consulting, moves no box: only what is inside them changes', async () => {
+  applyOptions({ theme: 'dark' })
+  const quiet = demoState(3.4) // before the agents spawn, the advisor idle
+  const busy = demoState(15.5) // agents running, the advisor consulting
+  for (const [cols, rows] of [[64, 50], [100, 46]]) {
+    const a = drawDeckImage(quiet, 3400, cols, rows, {}).img
+    const b = drawDeckImage(busy, 15500, cols, rows, {}).img
+    expect(a.h, cols + 'x' + rows).toBe(b.h)
+  }
+  applyOptions({})
 })
