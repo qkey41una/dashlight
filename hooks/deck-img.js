@@ -22,6 +22,8 @@ const PAD = 2
 // SPACING. HIG asks for aligned elements and consistent spacing (it names no grid, so these numbers are
 // this picture's own): every card is inset the same on the left and right, the same above the first row and
 // below the last, and has the same corner. Heights come from the content, not from a round number.
+// Under this many rows the picture is the short strip: header, gauges and the cast only
+export const STRIP_ROWS = 14
 export const INSET_X = 16 // left and right, inside a card
 export const INSET_Y = 12 // above the first row and below the last
 const R_CARD = 12 // a card's corner
@@ -1036,7 +1038,7 @@ export function pickAgents(agents, n) {
   return ranked.slice(0, n).sort((x, y) => x.i - y.i).map((r) => r.a)
 }
 
-const whoColor = (who) => ({ you: C.text, advisor: C.purple, sonnet: C.blue, checker: C.blue, haiku: C.green, swarm: C.green, update: C.amber, main: C.orange, agent: C.amber, model: C.amber }[who] || C.soft)
+const whoColor = (who) => ({ advisor: C.purple, sonnet: C.blue, checker: C.blue, haiku: C.green, swarm: C.green, update: C.amber, main: C.orange, agent: C.amber, model: C.amber }[who] || C.soft)
 
 // Log lines drawn into the picture; only used for previews (the pane uses text for these)
 function previewLog(img, y, view) {
@@ -1065,7 +1067,7 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   // The two-column layout needs about 35 rows (four HUD cards beside the cast); a shorter pane uses the
   // single column, which is made for short panes, instead of being cropped
   const wide = cols >= 78 && rows >= 36 && settings.features.advisor && settings.features.agents
-  const strip = rows < 14
+  const strip = rows < STRIP_ROWS
 
   header(img, view, W)
   let y = 1 // rows used so far

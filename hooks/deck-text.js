@@ -19,6 +19,52 @@ function barText(frac, width) {
 
 const accentOf = (kind) => ({ main: C.orange, advisor: C.purple, checker: C.blue, swarm: C.green }[kind] || C.amber)
 
+// What a short pane's picture has no room for, as rows of text under it: the task in hand, the tools, the code
+// changes with git, and the documents read. One row for each of these that is switched on (four at most), with a
+// dim line where there is nothing yet, so the pane does not change height as things happen. Nothing the user typed: that says nothing the user does
+// not already know.
+// a long task name must not push the counter after it out of the row
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '\u2026' : s)
+export function digestRows(els, v) {
+  const { Box, Text } = els
+  const f = settings.features
+  const out = []
+  const row = (key, pieces) =>
+    Box({
+      key: 'dg-' + key,
+      flexDirection: 'row',
+      children: pieces.map(([t, color, bold], i) => Text({ key: 'p' + i, color: color === undefined ? undefined : hex(color), bold: bold === true, wrap: 'truncate-end', children: [t] })),
+    })
+  if (f.todos || f.tools) {
+    const run = v.tools && v.tools.running[0]
+    if (f.todos && v.todos && v.todos.total > 0) out.push(row('work', [['\u25b8 ', C.orange], [clip(v.todos.current || 'todo list', 40), C.text], ['  (' + v.todos.done + '/' + v.todos.total + ')', C.dim]]))
+    else if (f.tools && run) out.push(row('work', [['\u25d0 ', C.orange], [clip(run.name + (run.detail ? ' ' + run.detail : ''), 40), C.text]]))
+    else out.push(row('work', [['\u25b8 ', C.dim], [f.todos ? 'no todo list' : 'nothing running', C.dim]]))
+  }
+  if (f.tools) {
+    const counts = (v.tools && v.tools.counts) || []
+    if (counts.length === 0) out.push(row('tools', [['tools ', C.dim], ['none yet', C.dim]]))
+    else out.push(row('tools', [['tools ', C.dim], ...counts.slice(0, 5).map((t) => [(t.fail > 0 && t.ok === 0 ? '\u2717 ' : '\u2713 ') + t.name + ' \u00d7' + (t.ok + t.fail) + '  ', t.fail > 0 && t.ok === 0 ? C.red : C.green])]))
+  }
+  if (f.changes || f.git) {
+    const c = v.changes
+    const g = v.git
+    // a git-only row says git, and is left out when there is no branch to say
+    if (f.changes || v.branch) {
+      const pieces = [[f.changes ? 'edits ' : 'git ', C.dim]]
+      if (f.changes) pieces.push(...(c ? [['+' + c.added, C.green, true], [' -' + c.removed, C.red, true], ['  ' + c.files + (c.files === 1 ? ' file' : ' files'), C.soft]] : [['none yet', C.dim]]))
+      if (f.git && v.branch) pieces.push(...(f.changes ? [['  \u00b7  ', C.dim]] : []), [v.branch + (v.dirty ? '*' : ''), C.text, true], ...(g ? [[g.files === 0 ? '  clean' : '  ' + g.files + ' changed', C.soft], ...(g.ahead ? [['  ahead ' + g.ahead, C.green]] : []), ...(g.behind ? [['  behind ' + g.behind, C.amber]] : [])] : []))
+      out.push(row('edits', pieces))
+    }
+  }
+  if (f.docs) {
+    const t = v.docsTotals || { read: 0, write: 0 }
+    const last = (v.docs || [])[0]
+    out.push(row('docs', [['docs ', C.dim], [t.read + ' read \u00b7 ' + t.write + ' saved', t.read + t.write > 0 ? C.soft : C.dim], ...(last ? [['  \u00b7  ', C.dim], [last.name, C.text]] : [])]))
+  }
+  return out
+}
+
 // els: { Box, Text } from $.ui.resolve(e). Returns an array of rows (elements).
 export function textRows(els, v, now) {
   const { Box, Text } = els

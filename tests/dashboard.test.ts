@@ -30,7 +30,7 @@ const DECK = {
   },
 } as const
 
-test('the dashboard draws a picture and the last prompt', async ($, on) => {
+test('the dashboard draws a picture, and nothing the user typed is shown anywhere in it', async ($, on) => {
   mock.clock(on)
   on('ui.blit', () => ({ value: {} }))
   on('turn.start', ($: any, e: any) => ({ turnId: e.turnId }))
@@ -38,8 +38,44 @@ test('the dashboard draws a picture and the last prompt', async ($, on) => {
   expect(started.turnId).toBe('t1')
   const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
   expect(await ui.find({ type: 'Image' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'Move the API to Rust' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Move the API to Rust' })).toBeUndefined()
   await ui.unmount()
+  // not in the log either: the prompt is no event worth a line
+  expect(snapshot(1000).log.some((l: any) => l.who === 'you')).toBe(false)
+  expect(JSON.stringify(snapshot(1000))).not.toContain('Move the API to Rust')
+})
+
+test('a short pane has a digest under its picture: the task, the tools, the edits and git, the documents', async () => {
+  applyOptions({})
+  const Box = (p: any) => ({ box: true, key: p.key, children: p.children })
+  const Text = (p: any) => ({ text: p.children.join('') })
+  const flat = (rows: any[]) => rows.map((r: any) => r.children.map((c: any) => c.text).join(''))
+  // nothing yet: four rows all the same, each a dim line, so the height does not follow the data
+  resetDeck()
+  const empty = flat(digestRows({ Box, Text }, snapshot(1000)))
+  expect(empty).toEqual(['\u25b8 no todo list', 'tools none yet', 'edits none yet', 'docs 0 read \u00b7 0 saved'])
+  // with a session under way
+  resetDeck()
+  const $ = fake$({})
+  await setSession($, '/work', '/home/u')
+  await onToolEnd($, { tool: 'Bash', tool_use_id: 'a' }, { result: 'ok' })
+  await onToolEnd($, { tool: 'Edit', tool_use_id: 'e', file_path: '/work/a.ts' }, { result: { filePath: '/work/a.ts', structuredPatch: [{ lines: ['+1', '+2', '-3'] }] } })
+  await onDoc($, '/work/guide.md', 'read')
+  const rows = flat(digestRows({ Box, Text }, snapshot(1000)))
+  expect(rows[1]).toContain('Bash \u00d71')
+  expect(rows[2]).toContain('+2')
+  expect(rows[2]).toContain('1 file')
+  expect(rows[3]).toContain('1 read')
+  expect(rows[3]).toContain('guide.md')
+  // only git on, with no branch: no empty row; with a branch: a row that says git
+  applyOptions({ show_changes: false })
+  expect(flat(digestRows({ Box, Text }, snapshot(1000))).some((r: string) => r.startsWith('edits'))).toBe(false)
+  applyOptions({})
+  // a switch takes its row away
+  applyOptions({ show_tools: false, show_docs: false })
+  expect(digestRows({ Box, Text }, snapshot(1000))).toHaveLength(2)
+  applyOptions({})
+  resetDeck()
 })
 
 test('the demo animates the dashboard', async ($, on) => {
@@ -67,6 +103,7 @@ import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
 import { parseTranscript, shellStatus, tailLines, stripAnsi } from '../hooks/shells.js'
+import { digestRows } from '../hooks/deck-text.js'
 import { replayTranscript } from '../hooks/replay.js'
 import { settings, COLORS, PALETTES, contrastRatio, behindCard, TEXT_COLOURS, MIN_TEXT_CONTRAST, applyOptions, parseHex, pickTheme, resolveRenderer } from '../hooks/settings.js'
 import { textRows } from '../hooks/deck-text.js'

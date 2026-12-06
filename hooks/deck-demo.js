@@ -35,7 +35,7 @@ function demoFiles(t) {
   return list.filter((f) => t >= f[3]).map(([path, added, removed]) => ({ path: '/work/my-project/' + path, added, removed }))
 }
 
-// What the demo's turn has done by second t: the prompt lands at 1s, the run ends at 28s
+// What the demo's turn has done by second t: the turn starts at 1s, the run ends at 28s
 const TURN_START = 1
 const TURN_END = 28
 // two edits, at 9s (+42 -7) and 18s (+9 -3): the same two lines the log shows
@@ -163,7 +163,6 @@ export function demoState(t) {
     },
     agents: [],
     log: [],
-    prompt: 'Move the API to Rust. Done means: every test passes',
   }
 
   if (t >= 6) {
@@ -200,7 +199,6 @@ export function demoState(t) {
     if (t >= at) log.push({ at, who, text, kind: kind || 'info' })
   }
   add(20, 'model', 'switched Sonnet 5.5 > Opus 5.5')
-  add(1, 'you', 'Move the API to Rust. Done means: every test passes')
   add(2.5, 'advisor', 'plan check · what did the plan miss?')
   add(5, 'advisor', 'reviewed · plan holds')
   add(6, 'haiku', 'spawned · swarm x6')

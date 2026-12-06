@@ -1,8 +1,8 @@
 // The live agent dashboard: keeps the session's state, updates it from real events, turns it into
 // the plain "view" the picture draws (the demo builds the same view), and builds the pane.
 // Every function that takes `$` only reads or draws; none changes what a tool, turn or agent does.
-import { drawDeckImage, cachePill, shortSpan, modeText, modeColor } from './deck-img.js'
-import { textRows } from './deck-text.js'
+import { drawDeckImage, STRIP_ROWS, cachePill, shortSpan, modeText, modeColor } from './deck-img.js'
+import { textRows, digestRows } from './deck-text.js'
 import { COLORS, settings, hex } from './settings.js'
 import { demoState, DEMO_SECONDS } from './deck-demo.js'
 import { encodePng } from './png.js'
@@ -92,7 +92,6 @@ function freshState() {
     },
     agents: [],
     log: [],
-    prompt: '',
     turn: freshTurn(),
   }
 }
@@ -608,10 +607,6 @@ export async function onTurnStart($, e) {
     c.lit = false
     c.done = false
   })
-  if (typeof e.text === 'string' && e.text !== '') {
-    state.prompt = clean(e.text, 200)
-    say(now, 'you', e.text)
-  }
   await touch($)
 }
 
@@ -1285,7 +1280,6 @@ export function viewOf(st, now) {
     git: st.git,
     files: filesView(st),
     log: st.log,
-    prompt: st.prompt,
   }
 }
 
@@ -1436,14 +1430,14 @@ export function resetDeck() {
 }
 
 const whoColor = (who) =>
-  ({ you: COLORS.text, advisor: COLORS.purple, sonnet: COLORS.blue, checker: COLORS.blue, haiku: COLORS.green, swarm: COLORS.green, update: COLORS.amber, main: COLORS.orange, agent: COLORS.amber, model: COLORS.amber }[who] || COLORS.soft)
+  ({ advisor: COLORS.purple, sonnet: COLORS.blue, checker: COLORS.blue, haiku: COLORS.green, swarm: COLORS.green, update: COLORS.amber, main: COLORS.orange, agent: COLORS.amber, model: COLORS.amber }[who] || COLORS.soft)
 
 // Which way to draw: what the user chose, or what the terminal can show
 function rendererNow() {
   return settings.renderer === 'auto' ? settings.detected : settings.renderer
 }
 
-// The event log rows and the last prompt, as text. Used under the picture, and in text mode.
+// The event log rows, as text. Used under the picture, and in text mode. What the user typed is not in them.
 function logLines(Box, Text, lines) {
   return lines.map((l, i) =>
     Box({
@@ -1462,11 +1456,6 @@ function logLines(Box, Text, lines) {
 function titleRow(Box, Text, v) {
   if (!settings.features.session || !v.sessionName) return []
   return [Box({ key: 'title', flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(COLORS.orange), children: ['\u25cf'] }), Text({ wrap: 'truncate-end', bold: true, children: [v.sessionName] })] })]
-}
-
-function promptLine(Box, Text, v) {
-  if (v.prompt === '') return []
-  return [Box({ key: 'prompt', flexDirection: 'row', children: [Text({ color: hex(COLORS.dim), children: ['> '] }), Text({ wrap: 'truncate-end', children: [v.prompt] })] })]
 }
 
 // The shell lines: one pressable line each (a press opens or folds its output), and under an opened one
@@ -1537,12 +1526,16 @@ export async function paneTree($, e) {
     const shellLines = shellsTree(Box, Text, Button, v)
     const room = Math.max(0, Math.min(8, bodyRows - rows.length - shellLines.length - 2))
     const lines = settings.features.log && room > 0 ? v.log.slice(-room) : []
-    return Box({ flexDirection: 'column', children: [...rows, ...shellLines, ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)] })
+    return Box({ flexDirection: 'column', children: [...rows, ...shellLines, ...logLines(Box, Text, lines)] })
   }
 
   const textRowsWanted = settings.features.log ? Math.max(3, Math.min(9, Math.floor(bodyRows * 0.22))) : 1
   const shellLines = shellsTree(Box, Text, Button, v)
-  const avail = Math.max(5, Math.min(250, bodyRows - textRowsWanted - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)))
+  const availBase = bodyRows - textRowsWanted - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)
+  // A short pane's picture is only the header, the gauges and the cast: what it has no room for goes under it as a
+  // digest, whose rows come out of the picture's height, so the whole still fits the pane
+  const digest = availBase < STRIP_ROWS ? digestRows({ Box, Text }, v) : []
+  const avail = Math.max(5, Math.min(250, availBase - digest.length))
   const frame = frameSource(v, now, cols, avail)
   const rasterRows = Math.max(1, frame.rows)
   view = { cols, rasterRows, avail }
@@ -1550,11 +1543,11 @@ export async function paneTree($, e) {
   lastLayout.pictureRows = rasterRows
   if (needsAnimation(v, now)) startTimer($)
 
-  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - 2)) : 0
+  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - 2)) : 0
   const lines = room > 0 ? v.log.slice(-room) : []
   return Box({
     flexDirection: 'column',
-    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...shellLines, ...logLines(Box, Text, lines), ...promptLine(Box, Text, v)],
+    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...digest, ...shellLines, ...logLines(Box, Text, lines)],
   })
 }
 
