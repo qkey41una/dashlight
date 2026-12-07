@@ -14,7 +14,7 @@ A live dashboard for Claude Code, in a side pane. It shows what claude-hud shows
   <img src="docs/demo.gif" alt="the pane running the built-in demo for 34 seconds" width="460">
 </p>
 
-<sub>The built-in `/deck-demo` run, 34 seconds, as it loops (no sound). Nothing moves except what is inside the boxes: that is deliberate (see "Good to know").</sub>
+<sub>The built-in `/deck-demo` run, 34 seconds, as it loops (no sound). The boxes stay where they are; only what is under way moves: the line between two boxes, the edge of a working box, what is inside a box (see "Good to know").</sub>
 
 <p align="center">
   <img src="docs/preview-dark.png" alt="dashlight on a dark terminal" width="330">

@@ -14,7 +14,7 @@ Claude Code 的实时仪表盘，放在侧边面板里。它显示 claude-hud �
   <img src="docs/demo.gif" alt="面板运行内置演示 34 秒" width="460">
 </p>
 
-<sub>内置 `/deck-demo` 的 34 秒演示，循环播放（没有声音）。除了框里的内容，什么都不会动：这是有意的（见"需要知道的"）。</sub>
+<sub>内置 `/deck-demo` 的 34 秒演示，循环播放（没有声音）。框的位置不动，只有正在发生的事在动：两个框之间的连线、工作中框的边缘、框里的内容（见"需要知道的"）。</sub>
 
 <p align="center">
   <img src="docs/preview-dark.png" alt="深色终端里的 dashlight" width="330">
