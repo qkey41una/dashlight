@@ -1441,11 +1441,11 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '8622e5cb:640x968',
-  'dark-64x44-end': '34c104f1:640x968',
-  'light-64x40-run': 'ae24ff20:640x880',
+  'dark-64x44-run': '28b67fbb:640x968',
+  'dark-64x44-end': '349f19c2:640x968',
+  'light-64x40-run': '5676ae0f:640x880',
   'dark-50x26-narrow': '410e9009:500x572',
-  'dark-64x40-empty': '7ac3fdfe:640x880',
+  'dark-64x40-empty': 'cd021107:640x880',
   'solid-64x30-run': '61c0af2f:640x660',
   // GOLDEN-END
 }
@@ -2699,4 +2699,27 @@ test('a running agent shows in a short pane too (on the main card), and in a roo
     expect(differs(a.img.data, b.img.data)).toBe(true)
     expect(b.agentsShown).toContain('cr')
   }
+})
+
+test('the chain from the main card to an agent is there at rest too, drawn like the advisor line above it, whenever the pane has room for a line', () => {
+  const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
+  const base = demoState(2)
+  const idle = { ...base, main: { status: 'idle', task: 'waiting for a task', doneAt: 0 }, agents: [], advisor: { ...base.advisor, status: 'idle' }, attention: null }
+  const withAgents = drawDeckImage(idle, 5000, 64, 30, { noDocs: true })
+  let without: any
+  try {
+    applyOptions({ show_agents: false })
+    without = drawDeckImage(idle, 5000, 64, 30, { noDocs: true })
+  } finally {
+    applyOptions({})
+  }
+  // the one-line slot is what the agents switch adds: the picture is one slot taller with it
+  expect(withAgents.rows).toBeGreaterThan(without.rows)
+  // at rest nothing moves
+  expect(differs(withAgents.img.data, drawDeckImage(idle, 5400, 64, 30, { noDocs: true }).img.data)).toBe(false)
+  // an agent running takes that slot and is shown there
+  const run = { ...idle, agents: [{ id: 'cr', kind: 'checker', label: 'code-review', role: '', status: 'running', task: 'review', detail: 'Reading a file', chips: [], steps: 1, tokens: 1 }] }
+  const out = drawDeckImage(run, 5000, 64, 30, { noDocs: true })
+  expect(out.agentsShown).toContain('cr')
+  expect(out.rows).toBe(withAgents.rows) // the same height with or without an agent
 })

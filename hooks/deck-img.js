@@ -1185,6 +1185,45 @@ function scriptsCard(img, x, y, w, h, view) {
 // The room a scripts card may have below the docs card: none when the switch is off or the view has no list
 const scriptsWanted = (view) => settings.features.shells && Boolean(view.cmdLog)
 
+// What must stay free under the one-line agent slot: the files card (when the picture draws it), else the scripts card
+const keepBelowStrip = (view) => (docsOn() || scriptsWanted(view) ? DOCS_MIN + GROUP_GAP : 0)
+
+// The line from the main card down to an agent, and its name beside it, treated exactly as the advisor's line above:
+// at rest its dots show in the agent's colour (blue when there is no agent yet) with a dim label, when the main
+// session is at work a slow current runs, and when the agent is running the label takes its colour and the line is in use
+function handOverLink(img, x, y0, y1, a, view, now, first = true) {
+  const color = a ? accentOf(a.kind) : C.blue
+  const on = Boolean(a) && a.status === 'running'
+  // a further empty slot only rests: it names nothing and carries no current, as nothing is being handed to it
+  if (!first && !a) {
+    link(img, [[x, y0], [x, y1]], color, 0, now)
+    return
+  }
+  link(img, [[x, y0], [x, y1]], color, on ? 2 : mainBusy(view) ? 1 : 0, now)
+  text(img, 'delegate', x + 14, y0 + Math.round((y1 - y0) / 2 - CH / 2), on ? color : C.dim)
+}
+
+// An agent in one line, when there is no room for its card: the dot, its name, and what it is doing now. With no
+// agent it is the same dim empty slot the cards use, so the chain from the main card is always there.
+function agentStrip(img, x, y, w, h, a, now) {
+  if (!a) {
+    emptySlot(img, x, y, w, h, 'no subagents running')
+    return
+  }
+  const accent = accentOf(a.kind)
+  const active = a.status === 'running'
+  card(img, x, y, w, h, accent, active)
+  const r1 = y + INSET_Y
+  statusDot(img, x, r1, accent, active, now)
+  const name = fit(a.label + (a.role && a.role !== a.label ? ' ' + a.role : ''), w - TEXT_X - INSET_X)
+  text(img, name, x + TEXT_X, r1, C.text, 1, true)
+  const nameW = textWidth(name) + 2 * CW
+  const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
+  const sg = active ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
+  const left = w - TEXT_X - INSET_X - nameW
+  if (left > 4 * CW) text(img, fit(sg + ' ' + (a.detail || a.task || a.status), left), x + TEXT_X + nameW, r1, color)
+}
+
 // Which agents to draw when there is room for only n: the running ones, then the newest,
 // kept in spawn order so a card does not jump around
 export function pickAgents(agents, n) {
@@ -1370,7 +1409,9 @@ function stackGraph(img, view, now, cols, rows, y0) {
   const mainH = H_ROWS3
   // does the pane have room for an agent's card under the main one? Not: the main card carries the hand-over itself
   const cardRoom = f.agents && Math.floor((spaceRows - (y + mainH + linkH)) / (H_AGENT + linkH)) >= 1
-  mainCard(img, left, y, wCard, mainH, view, now, f.agents && !cardRoom)
+  // the one-line slot below stands in for a card that does not fit; the main card carries the hand-over only when even that has no room
+  const stripRoom = f.agents && spaceRows - (y + mainH + linkH) - keepBelowStrip(view) >= CH + 2 * INSET_Y + GROUP_GAP
+  mainCard(img, left, y, wCard, mainH, view, now, f.agents && !cardRoom && !stripRoom)
   y += mainH
 
   // agents: a fixed number of slots, from the pane alone (two in a tall pane, else one). An agent that
@@ -1381,13 +1422,23 @@ function stackGraph(img, view, now, cols, rows, y0) {
     const slots = Math.min(rows >= 56 ? 2 : 1, Math.max(0, Math.floor((spaceRows - y) / (subH + linkH))))
     const shown = pickAgents(view.agents, slots)
     shownAgents = [...new Set([...shownAgents, ...shown.map((a) => a.id)])]
+    // No room for a whole card: a one-line slot, so the chain from the main card is there with an agent or without, and
+    // the pane's size alone decides it. The files card, when the picture draws it, keeps its minimum.
+    const stripH = CH + 2 * INSET_Y
+    if (slots === 0 && spaceRows - y - keepBelowStrip(view) >= stripH + GROUP_GAP) {
+      const a = pickAgents(view.agents, 1)[0]
+      handOverLink(img, lineX, y - linkH, y, a, view, now)
+      agentStrip(img, left, y, wCard, stripH, a, now)
+      if (a) shownAgents = [...new Set([...shownAgents, a.id])]
+      y += stripH + linkH
+    }
     for (let i = 0; i < slots; i++) {
       const a = shown[i]
       if (a) {
-        link(img, [[lineX, y - linkH], [lineX, y]], accentOf(a.kind), a.status === 'running', now)
+        handOverLink(img, lineX, y - linkH, y, a, view, now)
         agentCard(img, left, y, wCard, subH, a, now)
       } else {
-        link(img, [[lineX, y - linkH], [lineX, y]], C.line, false, now)
+        handOverLink(img, lineX, y - linkH, y, null, view, now, i === 0)
         emptySlot(img, left, y, wCard, subH, i === 0 && view.agents.length === 0 ? 'no subagents running' : 'free subagent slot')
       }
       y += subH + linkH
