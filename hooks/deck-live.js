@@ -70,6 +70,7 @@ function freshState() {
     shellOpen: new Set(),
     shellsSeeded: false,
     cmds: [],
+    evicted: new Set(),
     fileLog: new Map(),
     listOpen: new Set(),
     replayed: false,
@@ -218,6 +219,7 @@ function trimAgents() {
     const at = state.agents.findIndex((a, i) => i < state.agents.length - 1 && a.status !== 'running')
     const gone = state.agents.splice(at < 0 ? 0 : at, 1)[0]
     state.listOpen.delete('agent:' + gone.id)
+    state.evicted.add(gone.id) // not to be adopted again from the list
   }
 }
 
@@ -403,6 +405,7 @@ export async function replayHistory($) {
     if (state.docs.length === 0) for (const d of r.docs) addDoc(d.path, d.kind, d.at || now)
     if (state.fileLog.size === 0) for (const f of r.files) addFile(f.path, f.kind, f.at || now)
     for (const c of r.cmds.slice(-MAX_CMDS)) addCmd(c.id, c.command, c.at || now, c.failed ? 'failed' : 'done', outputTail({ stdout: c.out }))
+    state.cmds.sort((a, b) => a.at - b.at) // replayed ones are older than the live ones
     if (state.changes.files.size === 0) {
       for (const ed of r.edits) {
         const lines = patchLines(ed.tool, ed.out)
@@ -826,7 +829,7 @@ function addFile(path, kind, now) {
   const known = state.fileLog.get(path)
   if (known) {
     known.count += 1
-    known.kind = kind
+    known.kind = known.kind === 'write' ? 'write' : kind // saved once stays saved
     known.at = now
   } else {
     state.fileLog.set(path, { path, kind, count: 1, at: now })
@@ -969,8 +972,11 @@ export async function onAgentSpawn($, e, started) {
   const type = String(e.subagentType || 'agent')
   state.turn.spawns += 1
   // the agent list may have shown it first: that card is the real one now
+  const adopted = state.agents.find((a) => a.id === started.agentId)
   state.agents = state.agents.filter((a) => a.id !== started.agentId)
   state.agents.push({
+    cmds: adopted ? adopted.cmds : undefined,
+    files: adopted ? adopted.files : undefined,
     id: started.agentId,
     kind,
     label: model || clean(type, 12),
@@ -1262,7 +1268,7 @@ export async function refreshAgents($) {
     // get a card here, as they do in claude-hud; they end when the list says so or drops them
     const now = await $.clock.now()
     for (const info of list) {
-      if (!state.agents.some((x) => x.id === info.id) && info.status === 'running' && info.kind === 'local_agent') {
+      if (!state.agents.some((x) => x.id === info.id) && !state.evicted.has(info.id) && info.status === 'running' && info.kind === 'local_agent') {
         const kind = kindOf(info.model || '', info.type || '')
         state.agents.push({ id: info.id, kind, label: prettyModel(info.model || '') || clean(info.type || 'agent', 12), role: roleOf(kind, info.type || 'agent'), status: 'running', task: clean(info.description || info.name || info.type || 'agent', 60), detail: 'running', chips: [], steps: 0, tokens: 0, startedAt: Number.isFinite(info.startTime) ? info.startTime : now, adopted: true })
         trimAgents()
@@ -1789,6 +1795,25 @@ export async function onShellPress($, element) {
   return true
 }
 
+// main, the agents that are running or just ended, and the todo's current step: a line each
+export function compactRows(Box, Text, v) {
+  const C = COLORS
+  const out = []
+  const live = v.main.status === 'planning' || v.main.status === 'driving' || v.main.status === 'waiting'
+  const row = (key, mark, markColor, name, text, textColor) =>
+    Box({ key, flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(markColor), children: [mark] }), Text({ bold: true, children: [name] }), Text({ wrap: 'truncate-end', color: hex(textColor), children: [text] })] })
+  out.push(row('cm-main', live ? '\u25cf' : '\u25cb', live ? C.orange : C.dim, 'main', v.main.task || '', live ? C.text : C.dim))
+  // running first, then the finished ones newest first (the cards are kept oldest first)
+  const agents = (v.agents || []).slice().reverse().sort((a, b) => (b.status === 'running') - (a.status === 'running'))
+  for (const a of agents.slice(0, 4)) {
+    const run = a.status === 'running'
+    const color = run ? C.orange : a.status === 'done' ? C.green : a.status === 'failed' ? C.red : C.dim
+    out.push(row('cm-' + a.id, run ? '\u25cf' : '\u25cb', color, a.role && a.role !== a.label ? a.label + ' ' + a.role : a.label, (run ? a.detail || a.task : a.status + ' \u00b7 ' + a.task) || '', run ? C.text : C.dim))
+  }
+  if (settings.features.todos && v.todos && v.todos.total > 0) out.push(row('cm-todo', '\u25b8', C.orange, 'todo', (v.todos.current || '') + '  (' + v.todos.done + '/' + v.todos.total + ')', C.text))
+  return out
+}
+
 export async function paneTree($, e) {
   const { Box, Text, Image, Button } = $.ui.resolve(e)
   // Two columns narrower than the pane body, so the right edge is never clipped
@@ -1803,6 +1828,13 @@ export async function paneTree($, e) {
     placement: e.props.placement,
     viewport: e.viewport ? e.viewport.columns + 'x' + e.viewport.rows : 'unknown',
     renderer: rendererNow(),
+  }
+
+  // The framed box above the prompt: only what is moving. The band under the prompt already says the model,
+  // context, limits, tool counts and cache, so the box does not say them again, and draws no picture
+  if (e.props.placement === 'inline') {
+    if (needsAnimation(v, now)) startTimer($)
+    return Box({ flexDirection: 'column', children: [...titleRow(Box, Text, v), ...compactRows(Box, Text, v), ...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)].slice(0, bodyRows) })
   }
 
   if (rendererNow() === 'text') {

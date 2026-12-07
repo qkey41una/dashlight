@@ -2514,3 +2514,18 @@ test('an agent the engine tracks without agent.spawn (a forked skill) gets a car
   expect(text).toContain('$ git diff')
   expect(text).toContain('/w/a.ts')
 })
+
+test('in the framed box above the prompt only what is moving is drawn: main, the agents, the todo and the list headers', async ($, on) => {
+  mock.clock(on)
+  resetDeck()
+  const ui = await $.ui.mount({ ...DECK, props: { ...DECK.props, placement: 'inline', scroll: { ...(DECK.props as any).scroll, bodyRows: 12 } }, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^main$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Image' })).toBeUndefined() // no picture
+  expect(await ui.find({ type: 'Text', text: /no todo list/ })).toBeUndefined()
+  expect(await ui.find({ key: 'dashlight-list:sec:files' })).toBeDefined()
+  await ui.unmount()
+  // the side pane keeps the full picture
+  const side = await $.ui.mount({ ...DECK, props: { ...DECK.props, placement: 'dock' }, surface: 'terminal' })
+  expect(await side.find({ type: 'Image' })).toBeDefined()
+  await side.unmount()
+})

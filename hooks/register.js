@@ -103,9 +103,9 @@ function refreshOnOpen($) {
   $.clock.after(120, () => replayHistory($).catch(() => {}))
 }
 
-// Top-level so `$` may be passed to it (see the static checks in the wiki)
 // Once per process: a pane the person closed does not come back after /clear or a resume
 let autoOpened = false
+// Top-level so `$` may be passed to it (see the static checks in the wiki)
 async function openAtStart($) {
   if (autoOpened) return
   autoOpened = true
@@ -225,7 +225,7 @@ export function register(on, options) {
             // a path with a variable we could not expand ($S/notes.md) is not a file
             if (!abs.includes('$')) {
               await onDoc($, abs, kind)
-              await onFile($, abs, kind)
+              if (e.agentId === undefined) await onFile($, abs, kind) // the main loop's files; a subagent's are on its card
             }
           }
           // every other file a tool names (a Grep's `path` is a folder, so only these two keys)
@@ -233,7 +233,7 @@ export function register(on, options) {
           for (const key of ['file_path', 'notebook_path']) {
             if (typeof e[key] === 'string' && !e[key].toLowerCase().endsWith('.md')) {
               const abs = absPathOf(e[key], null)
-              if (!abs.includes('$')) await onFile($, abs, kind)
+              if (!abs.includes('$') && e.agentId === undefined) await onFile($, abs, kind)
             }
           }
         }
