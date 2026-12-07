@@ -1443,10 +1443,10 @@ const GOLDEN: Record<string, string> = {
   // GOLDEN-START
   'dark-64x44-run': '6fab738b:640x946',
   'dark-64x44-end': 'b191dd48:640x946',
-  'light-64x40-run': 'f5eba2b7:640x880',
-  'dark-50x26-narrow': '9c182aa4:500x572',
-  'dark-64x40-empty': '04593329:640x880',
-  'solid-64x30-run': 'a5050d8e:640x660',
+  'light-64x40-run': '1840feeb:640x880',
+  'dark-50x26-narrow': '69749e6e:500x572',
+  'dark-64x40-empty': 'efd2e17c:640x880',
+  'solid-64x30-run': 'd834d410:640x660',
   // GOLDEN-END
 }
 
@@ -2259,7 +2259,7 @@ test('a reopened session shows its history at once, and counts nothing twice', a
   await replayHistory($)
   let v = snapshot(NOW)
   expect(v.tools.counts.map((t: any) => t.name + t.ok)).toEqual(['Bash1', 'Read1', 'TodoWrite1', 'Edit1'].filter((x) => v.tools.counts.some((t: any) => t.name + t.ok === x)))
-  expect(v.docsTotals).toEqual({ read: 1, write: 0 })
+  expect(v.docsTotals).toEqual({ read: 1, write: 1 }) // the .md read, and the .ts the Edit saved: the files card totals every kind
   expect(v.changes).toEqual({ added: 2, removed: 1, files: 1 })
   expect(v.todos).toMatchObject({ done: 1, total: 2 })
   expect(v.compact.count).toBe(1)
@@ -2274,7 +2274,7 @@ test('a reopened session shows its history at once, and counts nothing twice', a
   await replayHistory($2)
   expect(snapshot(NOW).tools.counts.find((t: any) => t.name === 'Read').ok).toBe(1)
   // the files, which no live event had filled, come from the replay; the tool counts stay as the live event made them
-  expect(snapshot(NOW).docsTotals).toEqual({ read: 1, write: 0 })
+  expect(snapshot(NOW).docsTotals).toEqual({ read: 1, write: 1 })
   // a transcript that cannot be read leaves the dashboard as it was
   resetDeck()
   const $3 = shellFake({}, '')
@@ -2475,7 +2475,7 @@ test('in the pane, the files and scripts headers open on a press and each entry 
   await $.tool.call({ tool: 'Read', file_path: '/work/src/main.ts', tool_use_id: 'r1' })
   await $.tool.call({ tool: 'Bash', command: 'make build', tool_use_id: 'b1' })
   const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /src\/main\.ts/ })).toBeUndefined() // folded
+  expect(await ui.find({ type: 'Text', text: /\/work\/src\/main\.ts/ })).toBeUndefined() // folded (the files row in the text version only has the short name)
   await ui.press({ key: 'dashlight-list:sec:files' })
   expect(await ui.find({ type: 'Text', text: /\/work\/src\/main\.ts/ })).toBeDefined()
   await ui.press({ key: 'dashlight-list:sec:cmds' })
@@ -2501,8 +2501,8 @@ test('an agent the engine tracks without agent.spawn (a forked skill) gets a car
   await onToolEnd($, { tool: 'Bash', command: 'git diff', tool_use_id: 'x1', agentId: 'f1' }, { result: { stdout: '' } })
   await onToolStart($, { tool: 'Read', file_path: '/w/a.ts', tool_use_id: 'x2', agentId: 'f1' })
   v = snapshot(NOW)
-  expect(v.agentLog.items[0].cmds).toEqual([{ id: 'x1', command: 'git diff', status: 'done' }])
-  expect(v.agentLog.items[0].files).toEqual([{ path: '/w/a.ts', kind: 'read' }])
+  expect(v.agentLog.items[0].cmds).toMatchObject([{ id: 'x1', command: 'git diff', status: 'done' }])
+  expect(v.agentLog.items[0].files).toMatchObject([{ path: '/w/a.ts', kind: 'read' }])
   expect(v.cmdLog.total).toBe(0) // not in the main loop's scripts
   list = [{ ...list[0], status: 'completed' }]
   await refreshAgents($)
@@ -2572,4 +2572,20 @@ test('the permission mode follows a change the engine reports, at once', async (
   const t = [J({ type: 'permission-mode', permissionMode: 'default' })].join('\n')
   await refreshTranscript(shellFake({}, t))
   expect(snapshot(NOW).mode).toBe('auto')
+})
+
+test('the picture has a scripts card when the view has commands, follows the shells switch, and the agent card shows its latest command', () => {
+  const v = demoState(20)
+  const plain = drawDeckImage(v, 20000, 100, 44, {}).img.data
+  const withCmds = { ...v, cmdLog: { total: 2, failed: 0, open: false, more: 0, items: [{ key: 'a', command: 'npm test', status: 'done' }, { key: 'b', command: 'make', status: 'failed' }] } }
+  const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
+  expect(differs(plain, drawDeckImage(withCmds, 20000, 100, 44, {}).img.data)).toBe(true)
+  try {
+    applyOptions({ show_shells: false })
+    expect(differs(plain, drawDeckImage(withCmds, 20000, 100, 44, {}).img.data)).toBe(false)
+  } finally {
+    applyOptions({})
+  }
+  const withAgentCmd = { ...v, agents: v.agents.map((a: any, i: number) => (i === 0 ? { ...a, chips: [], cmds: [{ id: 'x', command: 'git diff', status: 'done' }] } : a)) }
+  expect(differs(plain, drawDeckImage(withAgentCmd, 20000, 100, 44, {}).img.data)).toBe(true)
 })

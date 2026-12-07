@@ -989,6 +989,15 @@ function agentCard(img, x, y, w, h, a, now) {
   const sg = a.status === 'running' ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
   const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
   text(img, fit(sg + ' ' + a.detail, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 2 * CH, color)
+  // an agent with no chips shows its latest command, else its latest file, on that row
+  const lastCmd = a.cmds && a.cmds.length ? a.cmds[a.cmds.length - 1] : null
+  const lastFile = a.files && a.files.length ? a.files[a.files.length - 1] : null
+  if (!(a.chips && a.chips.length) && (lastCmd || lastFile)) {
+    // whichever of the two came last
+    const cmdLast = lastCmd && (!lastFile || (lastCmd.seq || 0) >= (lastFile.seq || 0))
+    const line = cmdLast ? '$ ' + lastCmd.command.split('\n')[0] : (lastFile.kind === 'write' ? 'SAVED ' : 'READ ') + lastFile.path
+    text(img, fit(line, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 3 * CH, cmdLast && lastCmd.status === 'failed' ? C.red : C.dim)
+  }
   if (a.chips && a.chips.length) {
     let cx = x + TEXT_X
     const cy = r1 + 3 * CH
@@ -1004,16 +1013,16 @@ function agentCard(img, x, y, w, h, a, now) {
   }
 }
 
-// The markdown files Claude has read or written, newest first
+// The files Claude has read or written (any kind), newest first
 function docsCard(img, x, y, w, h, view) {
   card(img, x, y, w, h, C.line, false)
   const t = view.docsTotals || { read: 0, write: 0 }
   const top = y + INSET_Y
-  text(img, fit('docs · ' + t.read + ' read · ' + t.write + ' saved', w - 2 * INSET_X), x + INSET_X, top, C.soft, 1, true)
+  text(img, fit('files · ' + t.read + ' read · ' + t.write + ' saved', w - 2 * INSET_X), x + INSET_X, top, C.soft, 1, true)
   const docs = view.docs || []
   const n = Math.max(0, Math.floor((h - 2 * INSET_Y) / CH) - 1)
   if (docs.length === 0) {
-    text(img, fit('no .md read yet', w - 2 * INSET_X), x + INSET_X, top + CH, C.dim)
+    text(img, fit('no files read yet', w - 2 * INSET_X), x + INSET_X, top + CH, C.dim)
     return
   }
   const kindX = x + INSET_X + 2 * DOT_R + 6 // after the type dot, which sits on the inset
@@ -1027,6 +1036,28 @@ function docsCard(img, x, y, w, h, view) {
     if (count) text(img, count, x + w - INSET_X - count.length * CW, yy, C.dim)
   })
 }
+
+// The commands Claude ran in the main loop, newest first: a dot for how each ended, then the command
+function scriptsCard(img, x, y, w, h, view) {
+  card(img, x, y, w, h, C.line, false)
+  const cl = view.cmdLog
+  const top = y + INSET_Y
+  text(img, fit('scripts · ' + cl.total + ' run' + (cl.failed > 0 ? ' · ' + cl.failed + ' err' : ''), w - 2 * INSET_X), x + INSET_X, top, C.soft, 1, true)
+  const n = Math.max(0, Math.floor((h - 2 * INSET_Y) / CH) - 1)
+  if (cl.items.length === 0) {
+    text(img, fit('no commands yet', w - 2 * INSET_X), x + INSET_X, top + CH, C.dim)
+    return
+  }
+  const textX = x + INSET_X + 2 * DOT_R + 6
+  cl.items.slice(0, n).forEach((c, i) => {
+    const yy = top + (i + 1) * CH
+    disc(img, x + INSET_X + 3.2, yy + CH / 2, 3.2, c.status === 'failed' ? C.red : c.status === 'running' ? C.orange : C.green)
+    text(img, fit(c.command.split('\n')[0], x + w - INSET_X - textX), textX, yy, c.status === 'failed' ? C.red : C.text)
+  })
+}
+
+// The room a scripts card may have below the docs card: none when the switch is off or the view has no list
+const scriptsWanted = (view) => settings.features.shells && Boolean(view.cmdLog)
 
 // Which agents to draw when there is room for only n: the running ones, then the newest,
 // kept in spawn order so a card does not jump around
@@ -1158,7 +1189,15 @@ function wideGraph(img, view, now, cols, rows, y0) {
   const leftTop = top + advH + GROUP_GAP
   const rightBottom = backTop + backH
   const leftRows = Math.floor((rightBottom - leftTop) / CH)
-  if (rightBottom - leftTop >= DOCS_MIN && settings.features.docs) docsCard(img, PAD, leftTop, advCols * CW, rightBottom - leftTop, view) // its bottom edge is the back card's
+  const leftH = rightBottom - leftTop
+  const both = scriptsWanted(view) && settings.features.docs && leftH >= 2 * DOCS_MIN + GROUP_GAP
+  if (both) {
+    // docs take the larger share; the scripts card sits under it, its bottom edge the back card's
+    const docsH = Math.min(leftH - GROUP_GAP - DOCS_MIN, Math.max(DOCS_MIN, Math.round((leftH - GROUP_GAP) * 0.6)))
+    docsCard(img, PAD, leftTop, advCols * CW, docsH, view)
+    scriptsCard(img, PAD, leftTop + docsH + GROUP_GAP, advCols * CW, leftH - docsH - GROUP_GAP, view)
+  } else if (leftH >= DOCS_MIN && settings.features.docs) docsCard(img, PAD, leftTop, advCols * CW, leftH, view) // its bottom edge is the back card's
+  else if (leftH >= DOCS_MIN && scriptsWanted(view)) scriptsCard(img, PAD, leftTop, advCols * CW, leftH, view)
   return Math.ceil(rightBottom / CH) + 1
 }
 
@@ -1220,6 +1259,15 @@ function stackGraph(img, view, now, cols, rows, y0) {
     if (docH >= DOCS_MIN) {
       docsCard(img, left, y, wCard, docH, view)
       y += docH
+    }
+  }
+  // scripts under it, in what remains after the docs card, up to five rows
+  if (scriptsWanted(view)) {
+    const sH = Math.min(5 * CH, Math.floor(spaceRows - y - GROUP_GAP))
+    if (sH >= DOCS_MIN) {
+      y += GROUP_GAP
+      scriptsCard(img, left, y, wCard, sH, view)
+      y += sH
     }
   }
   return Math.ceil((y + 8) / CH)

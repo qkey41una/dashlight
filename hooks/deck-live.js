@@ -72,6 +72,7 @@ function freshState() {
     shellsSeeded: false,
     cmds: [],
     evicted: new Set(),
+    fileTotals: { read: 0, write: 0 },
     fileLog: new Map(),
     listOpen: new Set(),
     replayed: false,
@@ -843,6 +844,8 @@ function finishCmd(id, status, r, now) {
 }
 
 function addFile(path, kind, now) {
+  // the .md files are counted by addDoc; every other kind of file is counted here, so the docs card can total both
+  if (!/\.md$/i.test(path)) state.fileTotals[kind === 'write' ? 'write' : 'read'] += 1
   const known = state.fileLog.get(path)
   if (known) {
     known.count += 1
@@ -878,7 +881,7 @@ function noteAgentCall(e) {
   if (!card) return
   if (e.tool === 'Bash' && typeof e.command === 'string' && e.command.trim() !== '' && e.tool_use_id) {
     card.cmds = card.cmds || []
-    card.cmds.push({ id: e.tool_use_id, command: redact(e.command.slice(0, 20000)).slice(0, 300), status: 'running' })
+    card.cmds.push({ id: e.tool_use_id, command: redact(e.command.slice(0, 20000)).slice(0, 300), status: 'running', seq: ++toolSeq })
     if (card.cmds.length > CARD_KEEP) card.cmds.shift()
   }
   for (const key of ['file_path', 'notebook_path']) {
@@ -886,7 +889,7 @@ function noteAgentCall(e) {
       card.files = card.files || []
       const at = card.files.findIndex((f) => f.path === redact(e[key]).slice(0, 300))
       if (at >= 0) card.files.splice(at, 1)
-      card.files.push({ path: redact(e[key]).slice(0, 300), kind: WRITE_TOOL_NAMES.has(e.tool) ? 'write' : 'read' })
+      card.files.push({ path: redact(e[key]).slice(0, 300), kind: WRITE_TOOL_NAMES.has(e.tool) ? 'write' : 'read', seq: ++toolSeq })
       if (card.files.length > CARD_KEEP) card.files.shift()
     }
   }
@@ -1483,8 +1486,9 @@ export function viewOf(st, now) {
     env: st.env,
     tools: { counts, running: Array.from(st.tools.running.values()).sort((a, b) => a.at - b.at) },
     todos: st.todos,
-    docs: st.docs.slice().sort((a, b) => b.at - a.at),
-    docsTotals: st.docsTotals,
+    // the files card: the markdown files (named by what they are) and every other file, newest first
+    docs: [...st.docs, ...[...st.fileLog.values()].filter((f) => !/\.md$/i.test(f.path)).map((f) => ({ path: f.path, name: f.path.split('/').filter((s) => s !== '').slice(-2).join('/'), type: 'file', kind: f.kind, count: f.count, at: f.at }))].sort((a, b) => b.at - a.at).slice(0, MAX_DOCS),
+    docsTotals: { read: st.docsTotals.read + st.fileTotals.read, write: st.docsTotals.write + st.fileTotals.write },
     main,
     advisor: st.advisor,
     agents: st.agents,
@@ -1690,6 +1694,7 @@ export function shellsTree(Box, Text, Button, v) {
     const mark = it.status === 'running' ? '\u25d0' : it.status === 'done' ? '\u2713' : it.status === 'failed' ? '\u2717' : '\u25cb'
     out.push(
       Button({
+        plain: true,
         key: 'dashlight-shell:' + it.id,
         onPress: noop,
         children: [
@@ -1719,7 +1724,7 @@ function clock(at) {
 export function listsTree(Box, Text, Button, v) {
   const C = COLORS
   const out = []
-  const header = (key, open, parts) => Button({ key: 'dashlight-list:' + key, onPress: noop, children: [Text({ color: hex(C.dim), children: [open ? '\u25be ' : '\u25b8 '] }), ...parts] })
+  const header = (key, open, parts) => Button({ plain: true, key: 'dashlight-list:' + key, onPress: noop, children: [Text({ color: hex(C.dim), children: [open ? '\u25be ' : '\u25b8 '] }), ...parts] })
   const cl = settings.features.shells ? v.cmdLog : null
   if (cl) {
     const parts = [Text({ color: hex(C.soft), bold: true, children: ['scripts '] }), Text({ color: hex(cl.total > 0 ? C.soft : C.dim), children: [cl.total > 0 ? cl.total + ' run' + (cl.failed > 0 ? ' \u00b7 ' + cl.failed + ' failed' : '') : 'none yet'] })]
@@ -1730,6 +1735,7 @@ export function listsTree(Box, Text, Button, v) {
         const mark = it.status === 'running' ? '\u25d0' : it.status === 'failed' ? '\u2717' : '\u2713'
         out.push(
           Button({
+            plain: true,
             key: 'dashlight-list:' + it.key,
             onPress: noop,
             children: [
@@ -1757,6 +1763,7 @@ export function listsTree(Box, Text, Button, v) {
         const color = it.status === 'running' ? C.orange : it.status === 'done' ? C.green : it.status === 'failed' ? C.red : C.dim
         out.push(
           Button({
+            plain: true,
             key: 'dashlight-list:' + it.key,
             onPress: noop,
             children: [
@@ -1785,6 +1792,7 @@ export function listsTree(Box, Text, Button, v) {
         const w = it.kind === 'write'
         out.push(
           Button({
+            plain: true,
             key: 'dashlight-list:' + it.key,
             onPress: noop,
             children: [
@@ -1887,7 +1895,8 @@ export async function paneTree($, e) {
   }
 
   const textRowsWanted = settings.features.log ? Math.max(3, Math.min(9, Math.floor(bodyRows * 0.22))) : 1
-  const shellLines = [...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)]
+  // the picture has a card for the files, the scripts and each agent: only the background shells stay as pressable lines
+  const shellLines = shellsTree(Box, Text, Button, v)
   const availBase = bodyRows - textRowsWanted - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)
   // A short pane's picture is only the header, the gauges and the cast: what it has no room for goes under it as a
   // digest, whose rows come out of the picture's height, so the whole still fits the pane
