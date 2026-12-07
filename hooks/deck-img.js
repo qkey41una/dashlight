@@ -190,7 +190,8 @@ function meterRow(img, x, y, w, m) {
 // A subagent slot with nobody in it: the same size as a card, drawn faint, so that an agent appearing
 // fills it instead of adding a box and moving everything below
 function emptySlot(img, x, y, w, h, label) {
-  roundRect(img, x, y, w, h, R_CARD, { stroke: C.line, strokeAlpha: 0.28 })
+  // a card at rest, as every other card is: its edge and its fill are there with nothing in it, so the box does not come and go
+  roundRect(img, x, y, w, h, R_CARD, { fill: C.panel, fillAlpha: settings.panelAlpha, stroke: C.line, strokeAlpha: 0.4 })
   text(img, fit(label, w - 2 * INSET_X), x + INSET_X, y + Math.floor((h - CH) / 2), C.dim)
 }
 
@@ -1183,7 +1184,7 @@ function scriptsCard(img, x, y, w, h, view) {
 }
 
 // The room a scripts card may have below the docs card: none when the switch is off or the view has no list
-const scriptsWanted = (view) => settings.features.shells && Boolean(view.cmdLog)
+const scriptsWanted = (view) => settings.features.shells && Boolean(view.cmdLog) && !skipScripts
 
 // What must stay free under the one-line agent slot: the files card (when the picture draws it), else the scripts card
 const keepBelowStrip = (view) => (docsOn() || scriptsWanted(view) ? DOCS_MIN + GROUP_GAP : 0)
@@ -1221,8 +1222,16 @@ function agentStrip(img, x, y, w, h, a, now) {
   const nameW = textWidth(name) + 2 * CW
   const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
   const sg = active ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
-  const left = w - TEXT_X - INSET_X - nameW
-  if (left > 4 * CW) text(img, fit(sg + ' ' + (a.detail || a.task || a.status), left), x + TEXT_X + nameW, r1, color)
+  // then what it was asked (the command or the task, as claude-hud writes it) and what it is doing now
+  let left = w - TEXT_X - INSET_X - nameW
+  let cx = x + TEXT_X + nameW
+  if (a.task && a.task !== a.label && left > 30 * CW) {
+    const t = fit(a.task, Math.min(left - 8 * CW, 22 * CW))
+    text(img, t, cx, r1, C.dim)
+    cx += textWidth(t) + 2 * CW
+    left -= textWidth(t) + 2 * CW
+  }
+  if (left > 4 * CW) text(img, fit(sg + ' ' + (a.detail || a.status), left), cx, r1, color)
 }
 
 // Which agents to draw when there is room for only n: the running ones, then the newest,
@@ -1262,12 +1271,14 @@ function crop(img, rows) {
 let shownAgents = []
 // the pane draws the files card itself, as a real box whose paths can be pressed: the picture leaves it out
 let skipDocs = false
+let skipScripts = false
 const docsOn = () => settings.features.docs && !skipDocs
 
 export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   shownAgents = []
   frameNow = now
   skipDocs = Boolean(opts && opts.noDocs)
+  skipScripts = Boolean(opts && opts.noScripts)
   const cols = Math.min(MAX_COLS, Math.max(30, colsIn))
   const rows = Math.min(MAX_ROWS, Math.max(6, rowsIn))
   const W = cols * CW

@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, filesBox, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, activityBox, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -1441,11 +1441,11 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '28b67fbb:640x968',
-  'dark-64x44-end': '349f19c2:640x968',
+  'dark-64x44-run': '9f106f91:640x968',
+  'dark-64x44-end': 'b971ca57:640x968',
   'light-64x40-run': '5676ae0f:640x880',
   'dark-50x26-narrow': '410e9009:500x572',
-  'dark-64x40-empty': 'cd021107:640x880',
+  'dark-64x40-empty': '89dc3918:640x880',
   'solid-64x30-run': '61c0af2f:640x660',
   // GOLDEN-END
 }
@@ -2614,21 +2614,22 @@ test('a running agent the picture has no card for is written under it, with what
   expect(text).toContain('code-review')
 })
 
-test('the files card writes the whole path with the home folder as ~, and the pane has a link to the folder of the latest files', async () => {
+test('the activity list names each file, with its folder after it as a link, and the home folder as ~', async () => {
   resetDeck()
   setSession(fake$(), '/h/proj', '/h')
   await onFile(fake$(), '/h/proj/src/a.ts', 'write')
   await onDoc(fake$(), '/h/proj/CLAUDE.md', 'read')
   const v = snapshot(NOW)
-  expect(v.docs.map((d: any) => d.shown)).toEqual(expect.arrayContaining(['~/proj/src/a.ts', '~/proj/CLAUDE.md']))
-  const link = (p: any) => ({ type: 'Link', props: p, children: p.label })
-  const box = filesBox(el('Box'), el('Text'), link, v, 60)
-  expect(flatNode(box)).toContain('~/proj/src/a.ts')
-  expect(box.props.borderStyle).toBe('round') // a real box, so its paths can be pressed
+  const link = (p: any) => ({ type: 'Link', props: p, children: p.children || p.label })
   const hrefs: string[] = []
-  filesBox(el('Box'), el('Text'), (p: any) => (hrefs.push(p.href), link(p)), v, 60)
+  const box = activityBox(el('Box'), el('Text'), el('Button'), (p: any) => (hrefs.push(p.href), link(p)), v, 60)
+  const text = flatNode(box)
+  expect(text).toContain('a.ts')
+  expect(text).toContain('~/proj/src')
   expect(hrefs).toContain('file:///h/proj/src')
-  expect(filesBox(el('Box'), el('Text'), undefined, v, 60)).toBe(null) // no Link element: nothing made up
+  expect(flatNode(box)).toContain('Files')
+  expect(flatNode(box)).toContain('Scripts')
+  expect(activityBox(el('Box'), el('Text'), el('Button'), undefined, { ...v, cmdLog: undefined }, 60)).toBe(null) // nothing to show it with: nothing made up
 })
 
 test('a folder link encodes each segment, so a # or a space in a folder name does not end the path', async () => {
@@ -2636,8 +2637,27 @@ test('a folder link encodes each segment, so a # or a space in a folder name doe
   setSession(fake$(), '/h/proj', '/h')
   await onFile(fake$(), '/h/proj#2/my notes/a.ts', 'read')
   const hrefs: string[] = []
-  filesBox(el('Box'), el('Text'), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.label }), snapshot(NOW), 60)
+  activityBox(el('Box'), el('Text'), el('Button'), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.children }), snapshot(NOW), 60)
   expect(hrefs).toEqual(['file:///h/proj%232/my%20notes'])
+})
+
+test('files and scripts share one list: a control picks between them, and the height is the same either way', async () => {
+  resetDeck()
+  const link = (p: any) => ({ type: 'Link', props: p, children: p.children })
+  const sizes: number[] = []
+  for (const seg of ['files', 'scripts']) {
+    for (const paths of [[], ['/a/1.ts'], ['/a/1.ts', '/a/2.ts', '/a/3.ts', '/a/4.ts']]) {
+      resetDeck()
+      for (const p of paths) await onFile(fake$(), p, 'read')
+      const v = { ...snapshot(NOW), activitySeg: seg }
+      sizes.push(activityBox(el('Box'), el('Text'), el('Button'), link, v, 60).children.length)
+    }
+  }
+  expect(new Set(sizes).size).toBe(1) // the rule, the control and three rows, whatever the segment or the number of entries
+  // the picture leaves its own files and scripts cards out when this list is there
+  const withCard = drawDeckImage(demoState(14), 14000, 64, 50, {}).img.data
+  const without = drawDeckImage(demoState(14), 14000, 64, 50, { noDocs: true, noScripts: true }).img.data
+  expect(withCard.some((x: number, i: number) => x !== without[i])).toBe(true)
 })
 
 test('while an agent runs, the main card shows the hand-over on its effort row, and nothing moves when none runs', () => {
@@ -2660,22 +2680,6 @@ test('the main card names the newest running agent, which counts as shown even w
   const out = drawDeckImage(many, 20000, 64, 26, {})
   expect(out.agentsShown).toContain('a3') // newest, named on the main card's row
   expect(new Set(out.agentsShown).size).toBe(out.agentsShown.length) // once each
-})
-
-test('with the files box in the pane, the picture leaves its own files card out, and the box is always the same height', async () => {
-  resetDeck()
-  const v = snapshot(NOW)
-  const withCard = drawDeckImage(demoState(14), 14000, 64, 50, {}).img.data
-  const without = drawDeckImage(demoState(14), 14000, 64, 50, { noDocs: true }).img.data
-  expect(withCard.some((x: number, i: number) => x !== without[i])).toBe(true)
-  const link = (p: any) => ({ type: 'Link', props: p, children: p.label })
-  const sizes: number[] = []
-  for (const paths of [[], ['/a/1.ts'], ['/a/1.ts', '/a/2.ts', '/a/3.ts', '/a/4.ts']]) {
-    resetDeck()
-    for (const p of paths) await onFile(fake$(), p, 'read')
-    sizes.push(filesBox(el('Box'), el('Text'), link, snapshot(NOW), 60).children.length)
-  }
-  expect(sizes).toEqual([4, 4, 4]) // the title and three lines, whatever the number of files
 })
 
 test('the flow between the cards moves when something is under way, and is still when nothing is', () => {
@@ -2722,4 +2726,18 @@ test('the chain from the main card to an agent is there at rest too, drawn like 
   const out = drawDeckImage(run, 5000, 64, 30, { noDocs: true })
   expect(out.agentsShown).toContain('cr')
   expect(out.rows).toBe(withAgents.rows) // the same height with or without an agent
+})
+
+test('an opened command adds its own lines under its row in the activity list, and folds back', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onToolStart($, { tool: 'Bash', command: 'npm test', tool_use_id: 'c1' })
+  await onToolEnd($, { tool: 'Bash', command: 'npm test', tool_use_id: 'c1' }, { result: { stdout: 'a\nb\nc\n', stderr: '' } })
+  const link = (p: any) => ({ type: 'Link', props: p, children: p.children })
+  const build = () => activityBox(el('Box'), el('Text'), el('Button'), link, { ...snapshot(NOW), activitySeg: 'scripts' }, 60).children.length
+  const folded = build()
+  await toggleList($, 'cmd:c1')
+  expect(build()).toBe(folded + 3) // its three output lines
+  await toggleList($, 'cmd:c1')
+  expect(build()).toBe(folded)
 })

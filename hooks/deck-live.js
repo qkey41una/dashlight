@@ -71,6 +71,7 @@ function freshState() {
     shellOpen: new Set(),
     shellsSeeded: false,
     cmds: [],
+    activitySeg: 'files',
     evicted: new Set(),
     fileTotals: { read: 0, write: 0 },
     fileLog: new Map(),
@@ -1489,6 +1490,7 @@ export function viewOf(st, now) {
     breakdown: breakdownView(st),
     shells: shellsView(st, now),
     cmdLog: cmdsView(st, now),
+    activitySeg: st.activitySeg,
     fileLog: fileLogView(st),
     agentLog: agentLogView(st),
     mode: st.mode,
@@ -1834,53 +1836,108 @@ function folderHref(path) {
   return 'file://' + dir.split('/').map(encodeURIComponent).join('/')
 }
 
-// The files card as a real box, not a picture, so that each path can be pressed: a link to its folder, which a
-// terminal opens on Cmd+click. Always FILES_SHOWN lines tall, so the pane's height does not follow the data.
-// The dot in front of a file, by what it is (memory, rule, skill, CLAUDE.md, anything else), as the files card always had
+// The dot in front of a file, by what it is (memory, rule, skill, CLAUDE.md, anything else)
 function docDot(path) {
   const C = COLORS
   return { memory: C.purple, rule: C.amber, skill: C.blue, claude: C.orange }[docType(path)] || C.soft
 }
 
-export const FILES_SHOWN = 3
-// How many lines the box has: from the pane's height alone (never from the data), so a short pane gets a short box
-export const filesShownFor = (bodyRows) => (bodyRows >= 26 ? FILES_SHOWN : bodyRows >= 18 ? 2 : 1)
-export function filesBox(Box, Text, Link, v, cols, shown = FILES_SHOWN) {
-  if (!settings.features.docs || !v.fileLog || !Link) return null
+// The activity list under the picture: what Claude has read and saved, and what it has run, in one place with a
+// segmented control to choose between them (as an iOS list does), so the two never take a box each. Not a picture,
+// so every row can be pressed: a file opens its folder (a link, which the terminal opens on Cmd+click), a command
+// opens to its output. Its height comes from the pane alone: a rule, the control, and `shown` rows.
+export const ACTIVITY_SHOWN = 3
+// What the last list built: how many rows it is (an opened command adds its own), and which of the picture's cards it
+// stands in for, so the pane reserves exactly that much and leaves out only those
+let activityRows = 0
+let activityFiles = false
+let activityScripts = false
+export const activityShownFor = (bodyRows) => (bodyRows >= 26 ? ACTIVITY_SHOWN : bodyRows >= 18 ? 2 : 1)
+export function activityBox(Box, Text, Button, Link, v, cols, shown = ACTIVITY_SHOWN) {
   const C = COLORS
-  const fl = v.fileLog
-  const t = v.docsTotals || { read: fl.read, write: fl.write } // every read and save, as the card always counted them
-  const rows = [Text({ key: 'fb-t', wrap: 'truncate-end', color: hex(C.soft), bold: true, children: ['files \u00b7 ' + t.read + ' read \u00b7 ' + t.write + ' saved'] })]
-  for (let i = 0; i < shown; i++) {
-    const it = fl.items[i]
-    if (!it) {
-      rows.push(Text({ key: 'fb-' + i, color: hex(C.dim), children: [i === 0 && fl.total === 0 ? 'no files read yet' : ' '] }))
-      continue
+  const files = settings.features.docs && v.fileLog && Link ? v.fileLog : null
+  const cmds = settings.features.shells && v.cmdLog ? v.cmdLog : null
+  if (!files && !cmds) return null
+  const seg = v.activitySeg === 'scripts' && cmds ? 'scripts' : files ? 'files' : 'scripts'
+  activityFiles = Boolean(files)
+  activityScripts = Boolean(cmds)
+  const t = v.docsTotals || (files ? { read: files.read, write: files.write } : { read: 0, write: 0 })
+  const tab = (key, label, count, on) =>
+    Button({ key: 'dashlight-list:seg:' + key, plain: true, onPress: noop, children: [Text({ bold: on, inverse: on, color: on ? undefined : hex(C.dim), children: [' ' + label + ' ' + count + ' '] })] })
+  const tabs = []
+  if (files) tabs.push(tab('files', 'Files', files.total, seg === 'files'))
+  if (cmds) tabs.push(tab('scripts', 'Scripts', cmds.total, seg === 'scripts'))
+  const summary = seg === 'files' ? t.read + ' read \u00b7 ' + t.write + ' saved' : cmds.total + ' run' + (cmds.failed > 0 ? ' \u00b7 ' + cmds.failed + ' failed' : '')
+  const rows = []
+  if (seg === 'files') {
+    for (let i = 0; i < shown; i++) {
+      const it = files.items[i]
+      if (!it) {
+        rows.push(Text({ key: 'ac-' + i, color: hex(C.dim), children: [i === 0 && files.total === 0 ? 'No files read yet' : ' '] }))
+        continue
+      }
+      const name = it.path.split('/').filter((p) => p !== '').pop() || it.path
+      const dir = homePath(it.path.replace(/\/[^/]*$/, '') || '/')
+      const w = it.kind === 'write'
+      // the file's own name first and strong, the folder after it and fainter: what it is, then where it is
+      rows.push(
+        Box({
+          key: 'ac-' + i,
+          flexDirection: 'row',
+          columnGap: 1,
+          height: 1,
+          children: [
+            Box({ flexShrink: 0, children: [Text({ color: hex(docDot(it.path)), children: ['\u25cf'] })] }),
+            Box({ flexShrink: 1, flexGrow: 1, children: [Text({ wrap: 'truncate-end', children: [Link({ href: folderHref(it.path), children: [Text({ bold: true, children: [name] }), Text({ color: hex(C.dim), children: ['  ' + dir] })] })] })] }),
+            Box({ flexShrink: 0, children: [Text({ color: hex(w ? C.green : C.dim), children: [(w ? 'saved' : '') + (it.count > 1 ? (w ? ' ' : '') + '\u00d7' + it.count : '')] })] }),
+          ],
+        }),
+      )
     }
-    const w = it.kind === 'write'
-    // one line each: the path gives way in its middle (the start says where, the end says which file), the tag and the
-    // count keep their width
-    rows.push(
-      Box({
-        key: 'fb-' + i,
-        flexDirection: 'row',
-        columnGap: 1,
-        height: 1,
-        children: [
-          Box({ flexShrink: 0, children: [Text({ color: hex(docDot(it.path)), children: ['\u25cf'] })] }),
-          Box({ flexShrink: 0, children: [Text({ color: hex(w ? C.green : C.dim), bold: w, children: [w ? 'SAVED' : 'READ '] })] }),
-          Box({ flexShrink: 1, flexGrow: 1, children: [Text({ wrap: 'truncate-middle', children: [Link({ href: folderHref(it.path), label: homePath(it.path) })] })] }),
-          Box({ flexShrink: 0, children: [Text({ color: hex(C.dim), children: [it.count > 1 ? 'x' + it.count : ''] })] }),
-        ],
-      }),
-    )
+  } else {
+    for (let i = 0; i < Math.max(1, shown); i++) {
+      const it = cmds.items[i]
+      if (!it) {
+        rows.push(Text({ key: 'ac-' + i, color: hex(C.dim), children: [i === 0 && cmds.total === 0 ? 'No commands yet' : ' '] }))
+        continue
+      }
+      const color = it.status === 'running' ? C.orange : it.status === 'failed' ? C.red : C.green
+      const mark = it.status === 'running' ? '\u25d0' : it.status === 'failed' ? '\u2717' : '\u2713'
+      rows.push(
+        Button({
+          key: 'dashlight-list:' + it.key,
+          plain: true,
+          onPress: noop,
+          children: [Text({ color: hex(color), children: [(it.open ? '\u25be ' : mark + ' ')] }), Text({ wrap: 'truncate-end', children: [it.command.split('\n')[0]] })],
+        }),
+      )
+      if (it.open) {
+        for (const [j, l] of it.command.split('\n').slice(1, 6).entries()) rows.push(Text({ key: 'ac-' + i + '-c' + j, wrap: 'truncate-end', children: ['  ' + l] }))
+        for (const [j, l] of it.out.entries()) rows.push(Text({ key: 'ac-' + i + '-o' + j, wrap: 'truncate-end', color: hex(C.dim), children: ['  ' + l] }))
+        if (it.out.length === 0 && it.status !== 'running') rows.push(Text({ key: 'ac-' + i + '-n', color: hex(C.dim), children: ['  No output'] }))
+      }
+    }
   }
-  return Box({ key: 'files-box', flexDirection: 'column', borderStyle: 'round', borderColor: hex(C.line), borderDimColor: true, paddingX: 1, children: rows })
+  activityRows = 2 + rows.length
+  return Box({
+    key: 'activity',
+    flexDirection: 'column',
+    children: [
+      Text({ key: 'ac-rule', color: hex(C.line), children: ['\u2500'.repeat(Math.max(8, cols))] }),
+      Box({ key: 'ac-tabs', flexDirection: 'row', columnGap: 1, children: [...tabs, Box({ flexGrow: 1 }), Text({ color: hex(C.dim), children: [summary] })] }),
+      ...rows,
+    ],
+  })
 }
 
 // A press on one of the shell lines, or on the scripts and files lists
 export async function onShellPress($, element) {
   if (typeof element !== 'string') return false
+  if (element.startsWith('dashlight-list:seg:')) {
+    state.activitySeg = element.endsWith(':scripts') ? 'scripts' : 'files'
+    await touch($)
+    return true
+  }
   if (element.startsWith('dashlight-list:')) {
     await toggleList($, element.slice('dashlight-list:'.length))
     return true
@@ -1915,8 +1972,22 @@ export function agentRows(Box, Text, agents) {
     const run = a.status === 'running'
     const color = run ? C.orange : a.status === 'done' ? C.green : a.status === 'failed' ? C.red : C.dim
     const name = a.role && a.role !== a.label ? a.label + ' ' + a.role : a.label
-    const text = (run ? a.detail || a.task : a.status + ' \u00b7 ' + a.task) || ''
-    return Box({ key: 'cm-' + a.id, flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(color), children: [run ? '\u25cf' : '\u25cb'] }), Text({ bold: true, children: [name] }), Text({ wrap: 'truncate-end', color: hex(run ? C.text : C.dim), children: [text] })] })
+    // the name, what it was asked (its command or task), and what it is doing now: as claude-hud writes it
+    const asked = a.task && a.task !== a.label && a.task !== name ? a.task : ''
+    let doing = run ? (a.detail && a.detail !== a.task ? a.detail : '') : a.status
+    // never a bare name: when the two de-duplicate away, say what is left
+    if (!asked && !doing) doing = a.detail || a.task || ''
+    return Box({
+      key: 'cm-' + a.id,
+      flexDirection: 'row',
+      columnGap: 1,
+      children: [
+        Text({ color: hex(color), children: [run ? '\u25cf' : '\u25cb'] }),
+        Text({ bold: true, children: [name] }),
+        ...(asked ? [Text({ wrap: 'truncate-end', color: hex(C.dim), children: [asked] })] : []),
+        ...(doing ? [Text({ wrap: 'truncate-end', color: hex(run ? C.text : C.dim), children: [doing] })] : []),
+      ],
+    })
   })
 }
 
@@ -1996,13 +2067,13 @@ export async function paneTree($, e) {
   const digest = availBase < STRIP_ROWS ? digestRows({ Box, Text }, v) : []
   // the lines under the picture come out of its height, so the whole still fits the pane: the file links are known
   // now, the agents the picture had no card for only once it is drawn (a second drawing, one row shorter each)
-  const filesShown = filesShownFor(bodyRows)
-  const filesCard = filesBox(Box, Text, Link, v, cols, filesShown)
-  const fileLines = filesCard ? filesShown + 3 : 0 // its title, its lines and the two edges
+  const filesShown = activityShownFor(bodyRows)
+  const filesCard = activityBox(Box, Text, Button, Link, v, cols, filesShown)
+  const fileLines = filesCard ? activityRows : 0 // its rule, its control and its lines (and what an opened command adds)
   const runningNoCard = (shown) => (settings.features.agents ? (v.agents || []).filter((a) => a.status === 'running' && !shown.includes(a.id)).slice(0, 3) : [])
   const avail0 = Math.max(5, Math.min(250, availBase - digest.length - fileLines))
   let avail = avail0
-  let frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) })
+  let frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) && activityFiles, noScripts: Boolean(filesCard) && activityScripts })
   // a shorter picture may carry fewer cards: draw again until the rows reserved cover the agents it left out
   let reserved = 0
   for (let pass = 0; pass < 3; pass++) {
@@ -2010,7 +2081,7 @@ export async function paneTree($, e) {
     if (need <= reserved) break
     reserved = need
     avail = Math.max(5, avail0 - reserved)
-    frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) })
+    frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) && activityFiles, noScripts: Boolean(filesCard) && activityScripts })
   }
   const rasterRows = Math.max(1, frame.rows)
   view = { cols, rasterRows, avail }
