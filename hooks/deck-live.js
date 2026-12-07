@@ -1805,10 +1805,22 @@ export async function onShellPress($, element) {
   return true
 }
 
-// main, the agents that are running or just ended, and the todo's current step: a line each
-export function compactRows(Box, Text, v) {
+// What the box above the prompt says besides the band's line: what is configured, the permission mode, main, the
+// agents that are running or just ended, and the todo's current step: a line each
+export function compactRows(Box, Text, v, cols) {
   const C = COLORS
   const out = []
+  // what claude-hud's lines say besides the band: what is configured, and the permission mode
+  if (settings.features.env && v.env) {
+    const n = (count, label) => [[String(count), C.text, true], [' ' + label, C.dim]]
+    const sep = [' \u2502 ', C.dim]
+    // fitted to the width like the band line, so a narrow box drops the last items rather than wrapping
+    const pieces = [...n(v.env.claudeMd, 'CLAUDE.md'), sep, ...n(v.env.rules, 'rules'), sep, ...n(v.env.unreadable && v.env.mcp === 0 ? '?' : v.env.mcp, 'MCPs'), sep, ...n(v.env.hooks, 'hooks')]
+    out.push(Box({ key: 'cm-env', flexDirection: 'row', children: fitPieces(pieces, cols || 200).map(([t, color, bold], i) => Text({ key: 'ev' + i, color: hex(color), bold: bold === true, children: [t] })) }))
+  }
+  if (settings.features.mode && modeText(v.mode)) {
+    out.push(Box({ key: 'cm-mode', flexDirection: 'row', children: [Text({ color: hex(modeColor(v.mode)), bold: true, children: ['\u25b6\u25b6 ' + modeText(v.mode) + ' mode on'] }), Text({ color: hex(C.dim), children: [' (shift+tab to cycle)'] })] }))
+  }
   const live = v.main.status === 'planning' || v.main.status === 'driving' || v.main.status === 'waiting'
   const row = (key, mark, markColor, name, text, textColor) =>
     Box({ key, flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(markColor), children: [mark] }), Text({ bold: true, children: [name] }), Text({ wrap: 'truncate-end', color: hex(textColor), children: [text] })] })
@@ -1847,8 +1859,11 @@ export async function paneTree($, e) {
   if (inline) {
     if (needsAnimation(v, now)) startTimer($)
     // the band's line moves into the box while the box is open, as claude-hud keeps everything in one place
-    const band = settings.features.band ? [Box({ key: 'in-band', flexDirection: 'row', children: fitPieces(bandPieces(v), cols).map(([t, color, bold], i) => Text({ key: 'ib' + i, color: hex(color), bold: bold === true, children: [t] })) })] : []
-    return Box({ flexDirection: 'column', children: [...titleRow(Box, Text, v), ...band, ...compactRows(Box, Text, v), ...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)].slice(0, bodyRows) })
+    const band = settings.features.band ? [Box({ key: 'in-band', flexDirection: 'row', children: fitPieces(bandPieces({ ...v, mode: '' }), cols).map(([t, color, bold], i) => Text({ key: 'ib' + i, color: hex(color), bold: bold === true, children: [t] })) })] : []
+    // when the box is short the clickable rows are kept, and the plain ones above them give way
+    const clickable = [...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)].slice(0, bodyRows)
+    const plain = [...titleRow(Box, Text, v), ...band, ...compactRows(Box, Text, v, cols)].slice(0, Math.max(1, bodyRows - clickable.length))
+    return Box({ flexDirection: 'column', children: [...plain, ...clickable] })
   }
 
   if (rendererNow() === 'text') {

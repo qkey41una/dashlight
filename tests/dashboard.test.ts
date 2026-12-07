@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -2540,4 +2540,21 @@ test('while the box above the prompt is open the band line is in the box, and th
   expect(await band.find({ key: 'dashlight-band' })).toBeUndefined()
   await box.unmount()
   await band.unmount()
+})
+
+test('the box above the prompt also says what is configured and the permission mode, as claude-hud does', async () => {
+  resetDeck()
+  const v = { ...snapshot(NOW), env: { claudeMd: 1, rules: 2, mcp: 3, hooks: 16, unreadable: false }, mode: 'auto' }
+  const text = compactRows(el('Box'), el('Text'), v).map(flatNode).join('\n')
+  expect(text).toContain('1 CLAUDE.md')
+  expect(text).toContain('16 hooks')
+  expect(text).toContain('auto mode on')
+  try {
+    applyOptions({ show_config_counts: false, show_mode: false })
+    expect(compactRows(el('Box'), el('Text'), v).map(flatNode).join('\n')).not.toMatch(/hooks|mode on/)
+  } finally {
+    applyOptions({})
+  }
+  // nothing known: no rows made up
+  expect(compactRows(el('Box'), el('Text'), { ...v, env: null, mode: '' }).map(flatNode).join('\n')).not.toMatch(/hooks|mode on/)
 })
