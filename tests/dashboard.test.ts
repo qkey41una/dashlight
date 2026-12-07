@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, activityBox, hitButtons, openersRow, onShellPress, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, activityBox, openersRow, onShellPress, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -1444,11 +1444,11 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': 'fd0efd08:640x968',
-  'dark-64x44-end': 'cb066c66:640x968',
-  'light-64x40-run': '124fca06:640x880',
+  'dark-64x44-run': '9f106f91:640x968',
+  'dark-64x44-end': 'b971ca57:640x968',
+  'light-64x40-run': '5676ae0f:640x880',
   'dark-50x26-narrow': '410e9009:500x572',
-  'dark-64x40-empty': '0d3e2291:640x880',
+  'dark-64x40-empty': '89dc3918:640x880',
   'solid-64x30-run': '61c0af2f:640x660',
   // GOLDEN-END
 }
@@ -2744,7 +2744,7 @@ test('an opened command adds its own lines under its row in the activity list, a
   expect(build()).toBe(folded)
 })
 
-test('the demo has the same pills for the files and scripts lists as a real session, and a press on one opens its list', async ($, on) => {
+test('the demo has the same files and scripts openers as a real session, and a press on one opens its list', async ($, on) => {
   const clock = mock.clock(on)
   on('command.register', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -2753,39 +2753,24 @@ test('the demo has the same pills for the files and scripts lists as a real sess
   await clock.advance(1000)
   expect(await ui.find({ key: 'activity' })).toBeUndefined() // closed: the picture's own cards
   const files = await ui.find({ key: 'dashlight-list:seg:files' })
-  const opener = await ui.find({ key: 'openers' })
-  expect([Boolean(files), Boolean(opener)]).toEqual([true, false])
+  expect(Boolean(files)).toBe(true)
   await ui.press({ key: 'dashlight-list:seg:files' })
   await clock.advance(1000)
   expect(await ui.find({ key: 'activity' })).toBeDefined()
   await ui.unmount()
 })
 
-test('the picture reports where the files and scripts pills are, and a button is laid over each', () => {
-  const v = demoState(14)
-  const out = drawDeckImage(v, 14000, 64, 44, {})
-  expect(out.hits.map((h: any) => h.key).sort()).toEqual(['files', 'scripts'])
-  for (const h of out.hits) {
-    expect(h.x).toBeGreaterThanOrEqual(0)
-    expect(h.x + h.w).toBeLessThanOrEqual(out.img.w)
-    expect(h.y).toBeLessThan(out.img.h)
-  }
-  const nodes = hitButtons(el('Box'), el('Text'), el('Button'), out.hits, 1)
-  expect(nodes.length).toBeGreaterThanOrEqual(2)
-  expect(nodes.every((n: any) => n.props.position === 'absolute' && n.props.top >= 1)).toBe(true)
-})
-
-test('a pill that did not reach the picture gets an opener line of its own, and a press on an open list\'s pill closes it', async () => {
+test('the files and scripts openers are one plain line, and a press on an open list\'s opener closes it', async () => {
   resetDeck()
   const v = { ...snapshot(NOW), fileLog: { total: 2, read: 2, write: 0, open: false, items: [], more: 0 }, cmdLog: { total: 3, failed: 0, open: false, items: [], more: 0 } }
-  const labels = (keys: string[]) => openersRow(el('Box'), el('Text'), el('Button'), v, keys).map(flatNode).join('|')
-  expect(labels(['scripts'])).toContain('Scripts 3')
-  expect(labels(['scripts'])).not.toContain('Files')
-  expect(labels([])).toBe('')
+  const line = openersRow(el('Box'), el('Text'), el('Button'), v).map(flatNode).join('|')
+  expect(line).toContain('Files 2')
+  expect(line).toContain('Scripts 3')
+  expect(openersRow(el('Box'), el('Text'), el('Button'), { ...v, fileLog: undefined, cmdLog: undefined })).toEqual([])
   const $ = fake$()
   await onShellPress($, 'dashlight-list:seg:files')
   expect(snapshot(NOW).activityOpen).toBe('files')
-  await onShellPress($, 'dashlight-list:seg:files+') // the second row of the same pill
+  await onShellPress($, 'dashlight-list:seg:files')
   expect(snapshot(NOW).activityOpen).toBe('')
   await onShellPress($, 'dashlight-list:seg:scripts')
   expect(snapshot(NOW).activityOpen).toBe('scripts')

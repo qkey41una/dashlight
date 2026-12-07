@@ -529,9 +529,6 @@ function hudRows(view, now, dense) {
   }
   const cache = settings.features.cache ? cachePill(view.cache) || { label: 'cache', n: '-', tone: 'dim' } : null
   if (cache) countItems.push(cache)
-  // two more pills open the lists of what was read and what was run (the pane puts a button over each)
-  if (settings.features.docs && view.fileLog) countItems.push({ label: 'files', n: String(view.fileLog.total), act: 'files' })
-  if (settings.features.shells && view.cmdLog) countItems.push({ label: 'scripts', n: String(view.cmdLog.total), act: 'scripts' })
   if (countItems.length > 0) {
     const items = countItems.map((it) => ({ ...it, text: it.label + ' ' + it.n }))
     rows.push({
@@ -548,11 +545,8 @@ function hudRows(view, now, dense) {
           (im, cx, cy, it) => {
             if (it.kind === 'more') return pill(im, cx, cy, it.text, { color: C.dim, strokeAlpha: 0.5 })
             const width = textWidth(it.text) + 16
-            // the pill whose list is open is filled, as a selected control is
-            const open = it.act && view.activityOpen === it.act
-            roundRect(im, cx, cy, width, CH - 2, (CH - 2) / 2, { stroke: open ? C.blue : it.tone ? toneColor(it.tone) : C.line, strokeAlpha: open ? 0.95 : it.tone ? 0.7 : 0.9, fill: open ? C.blue : undefined, fillAlpha: open ? 0.2 : undefined })
-            if (it.act) hits.push({ key: it.act, x: cx, y: cy, w: width })
-            text(im, it.label, cx + 8, cy - 1, open ? C.text : C.dim)
+            roundRect(im, cx, cy, width, CH - 2, (CH - 2) / 2, { stroke: it.tone ? toneColor(it.tone) : C.line, strokeAlpha: it.tone ? 0.7 : 0.9 })
+            text(im, it.label, cx + 8, cy - 1, C.dim)
             text(im, ' ' + it.n, cx + 8 + it.label.length * CW, cy - 1, it.tone ? toneColor(it.tone) : C.text, 1, true)
             return width
           },
@@ -1273,9 +1267,6 @@ function crop(img, rows) {
 
 // ------------------------------------------------------------------ layouts
 
-// Where the setup row's expand pills (files, scripts) were drawn, in picture pixels: the pane lays a pressable, invisible
-// button over each, since a picture cannot be pressed
-let hits = []
 // The ids of the agents the last picture drew a card or a line for: the pane writes the others as text under it
 let shownAgents = []
 // the pane draws the files card itself, as a real box whose paths can be pressed: the picture leaves it out
@@ -1285,7 +1276,6 @@ const docsOn = () => settings.features.docs && !skipDocs
 
 export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   shownAgents = []
-  hits = []
   frameNow = now
   skipDocs = Boolean(opts && opts.noDocs)
   skipScripts = Boolean(opts && opts.noScripts)
@@ -1305,7 +1295,7 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   if (strip) {
     // never more rows than the pane has: the picture is cropped to them, and the count must say so
     const used = Math.min(rows, stripLines(img, view, now, cols, rows, y))
-    return { img: crop(img, used), rows: used, agentsShown: shownAgents, hits }
+    return { img: crop(img, used), rows: used, agentsShown: shownAgents }
   }
 
   // A big banner only when there is plenty of height to spare
@@ -1336,7 +1326,7 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   const usedAll = used
   const total = opts && opts.log ? Math.min(rows, usedAll + 8) : usedAll
   if (opts && opts.log) previewLog(img, usedAll * CH + 4, view)
-  return { img: crop(img, total), rows: total, agentsShown: shownAgents, hits }
+  return { img: crop(img, total), rows: total, agentsShown: shownAgents }
 }
 
 // wide: advisor and docs on the left, main and the agents on the right
