@@ -2485,3 +2485,32 @@ test('in the pane, the files and scripts headers open on a press and each entry 
   expect(await ui.find({ type: 'Text', text: /built ok/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('an agent the engine tracks without agent.spawn (a forked skill) gets a card, and ends when the list says so', async () => {
+  resetDeck()
+  let list: any[] = [{ id: 'f1', kind: 'local_agent', status: 'running', type: 'code-review', description: 'review the diff', model: 'claude-sonnet-5-5', startTime: 500, tokenCount: 1200 }]
+  const $ = fake$({ agent: { list: async () => list } })
+  await refreshAgents($)
+  let v = snapshot(NOW)
+  expect(v.agents.map((a: any) => [a.id, a.status, a.task])).toEqual([['f1', 'running', 'review the diff']])
+  // a teammate or an unknown id is not adopted twice
+  await refreshAgents($)
+  expect(snapshot(NOW).agents).toHaveLength(1)
+  // its own calls are kept on the card, for the list
+  await onToolStart($, { tool: 'Bash', command: 'git diff', tool_use_id: 'x1', agentId: 'f1' })
+  await onToolEnd($, { tool: 'Bash', command: 'git diff', tool_use_id: 'x1', agentId: 'f1' }, { result: { stdout: '' } })
+  await onToolStart($, { tool: 'Read', file_path: '/w/a.ts', tool_use_id: 'x2', agentId: 'f1' })
+  v = snapshot(NOW)
+  expect(v.agentLog.items[0].cmds).toEqual([{ id: 'x1', command: 'git diff', status: 'done' }])
+  expect(v.agentLog.items[0].files).toEqual([{ path: '/w/a.ts', kind: 'read' }])
+  expect(v.cmdLog.total).toBe(0) // not in the main loop's scripts
+  list = [{ ...list[0], status: 'completed' }]
+  await refreshAgents($)
+  expect(snapshot(NOW).agents[0].status).toBe('done')
+  // the list opens on a press, and the agent opens to its commands
+  await toggleList($, 'sec:agents')
+  await toggleList($, 'agent:f1')
+  const text = listText(snapshot(NOW))
+  expect(text).toContain('$ git diff')
+  expect(text).toContain('/w/a.ts')
+})

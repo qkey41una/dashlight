@@ -212,6 +212,15 @@ function say(now, who, text, kind) {
   if (state.log.length > MAX_LOG) state.log.splice(0, state.log.length - MAX_LOG)
 }
 
+// Keep six cards: drop the oldest finished one first, and a running one only if all are running; never the newest
+function trimAgents() {
+  while (state.agents.length > 6) {
+    const at = state.agents.findIndex((a, i) => i < state.agents.length - 1 && a.status !== 'running')
+    const gone = state.agents.splice(at < 0 ? 0 : at, 1)[0]
+    state.listOpen.delete('agent:' + gone.id)
+  }
+}
+
 function cardOf(id) {
   return state.agents.find((a) => a.id === id)
 }
@@ -653,6 +662,12 @@ export async function onStepDone($, e, result) {
 // does; a subagent's calls show on its own card.
 export async function onToolStart($, e) {
   const now = await $.clock.now()
+  // a skill that forks starts an agent no agent.spawn announces: look at the agent list shortly after, and again
+  if (e.tool === 'Skill') {
+    $.clock.after(600, () => quiet(refreshAgents($)))
+    $.clock.after(3000, () => quiet(refreshAgents($)))
+  }
+  if (e.agentId !== undefined) noteAgentCall(e)
   // the main loop's scripts only: a subagent's commands belong on its own card
   if (e.tool === 'Bash' && e.agentId === undefined) addCmd(e.tool_use_id, e.command, now, null)
   if (e.agentId === undefined) {
@@ -707,6 +722,7 @@ export async function onToolEnd($, e, result) {
       state.turn.removed += lines.removed
     }
   }
+  if (e.agentId !== undefined) endAgentCall(e, denied || failed)
   if (e.tool === 'Bash' && e.agentId === undefined) finishCmd(e.tool_use_id, denied ? 'failed' : failed ? 'failed' : 'done', result && result.result, now)
   // A Bash call that went to the background: its result names the task and where its output goes
   if (!denied && !failed && e.tool === 'Bash') {
@@ -835,6 +851,49 @@ export async function toggleList($, key) {
   await touch($)
 }
 
+// What a subagent ran and read, kept on its card for the list: its last few commands and files
+const CARD_KEEP = 8
+function noteAgentCall(e) {
+  const card = cardOf(e.agentId)
+  if (!card) return
+  if (e.tool === 'Bash' && typeof e.command === 'string' && e.command.trim() !== '' && e.tool_use_id) {
+    card.cmds = card.cmds || []
+    card.cmds.push({ id: e.tool_use_id, command: redact(e.command.slice(0, 20000)).slice(0, 300), status: 'running' })
+    if (card.cmds.length > CARD_KEEP) card.cmds.shift()
+  }
+  for (const key of ['file_path', 'notebook_path']) {
+    if (typeof e[key] === 'string' && e[key] !== '') {
+      card.files = card.files || []
+      const at = card.files.findIndex((f) => f.path === redact(e[key]).slice(0, 300))
+      if (at >= 0) card.files.splice(at, 1)
+      card.files.push({ path: redact(e[key]).slice(0, 300), kind: WRITE_TOOL_NAMES.has(e.tool) ? 'write' : 'read' })
+      if (card.files.length > CARD_KEEP) card.files.shift()
+    }
+  }
+}
+
+function endAgentCall(e, bad) {
+  const card = cardOf(e.agentId)
+  const c = card && card.cmds ? card.cmds.find((x) => x.id === e.tool_use_id) : null
+  if (c) c.status = bad ? 'failed' : 'done'
+}
+const WRITE_TOOL_NAMES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+
+function agentLogView(st) {
+  if (st.agents.length === 0) return { total: 0, running: 0, open: st.listOpen.has('sec:agents'), items: [] }
+  const items = st.agents.slice().reverse().map((a) => ({
+    key: 'agent:' + a.id,
+    label: a.role && a.role !== a.label ? a.label + ' ' + a.role : a.label,
+    task: a.task,
+    status: a.status,
+    steps: a.steps,
+    open: st.listOpen.has('agent:' + a.id),
+    cmds: (a.cmds || []).slice().reverse().slice(0, 5).map((c) => (c.status === 'running' && a.status !== 'running' ? { ...c, status: 'failed' } : c)),
+    files: (a.files || []).slice().reverse().slice(0, 5),
+  }))
+  return { total: items.length, running: items.filter((i) => i.status === 'running').length, open: st.listOpen.has('sec:agents'), items }
+}
+
 function cmdsView(st, now) {
   const newest = st.cmds.slice().reverse()
   const items = newest.slice(0, LIST_SHOWN).map((c) => ({
@@ -909,6 +968,8 @@ export async function onAgentSpawn($, e, started) {
   const kind = kindOf(started.model || '', e.subagentType || '')
   const type = String(e.subagentType || 'agent')
   state.turn.spawns += 1
+  // the agent list may have shown it first: that card is the real one now
+  state.agents = state.agents.filter((a) => a.id !== started.agentId)
   state.agents.push({
     id: started.agentId,
     kind,
@@ -923,10 +984,7 @@ export async function onAgentSpawn($, e, started) {
     startedAt: now,
   })
   // Keep six cards: drop the oldest finished one first, and a running one only if all are running
-  while (state.agents.length > 6) {
-    const at = state.agents.findIndex((a) => a.status !== 'running')
-    state.agents.splice(at < 0 ? 0 : at, 1)
-  }
+  trimAgents()
   say(now, kind === 'other' ? 'agent' : kind, 'spawned · ' + roleOf(kind, type))
   $.clock.after(400, () => quiet(refreshAgents($)))
   await touch($)
@@ -1200,9 +1258,30 @@ export async function refreshAgents($) {
   try {
     const list = await $.agent.list()
     if (!Array.isArray(list)) return
+    // Agents the engine tracks without an agent.spawn (a skill that forks, such as /code-review run by Claude itself)
+    // get a card here, as they do in claude-hud; they end when the list says so or drops them
+    const now = await $.clock.now()
+    for (const info of list) {
+      if (!state.agents.some((x) => x.id === info.id) && info.status === 'running' && info.kind === 'local_agent') {
+        const kind = kindOf(info.model || '', info.type || '')
+        state.agents.push({ id: info.id, kind, label: prettyModel(info.model || '') || clean(info.type || 'agent', 12), role: roleOf(kind, info.type || 'agent'), status: 'running', task: clean(info.description || info.name || info.type || 'agent', 60), detail: 'running', chips: [], steps: 0, tokens: 0, startedAt: Number.isFinite(info.startTime) ? info.startTime : now, adopted: true })
+        trimAgents()
+      }
+    }
+    for (const a of state.agents) {
+      if (!a.adopted || a.status !== 'running') continue
+      const info = list.find((x) => x.id === a.id)
+      // a list that merely lacks it once is not an end: twice in a row is
+      a.missed = info ? 0 : (a.missed || 0) + 1
+      if (info ? info.status !== 'running' && info.status !== 'waiting' : a.missed >= 2) {
+        a.status = info && (info.status === 'failed' || info.status === 'killed') ? 'failed' : 'done'
+        a.detail = a.status
+      }
+    }
     for (const info of list) {
       const a = state.agents.find((x) => x.id === info.id)
       if (!a) continue
+      if (a.adopted && a.status === 'running' && Number.isFinite(info.tokenCount)) a.tokens = info.tokenCount
       a.cost = info.cost && Number.isFinite(info.cost.usd) ? info.cost.usd : null
       a.ctxPct = Number.isFinite(info.tokenCount) && info.contextWindowSize > 0 ? Math.min(100, Math.round((info.tokenCount / info.contextWindowSize) * 100)) : null
     }
@@ -1370,6 +1449,7 @@ export function viewOf(st, now) {
     shells: shellsView(st, now),
     cmdLog: cmdsView(st, now),
     fileLog: fileLogView(st),
+    agentLog: agentLogView(st),
     mode: st.mode,
     compact: compactView(st, now),
     changes: changesView(st),
@@ -1641,6 +1721,33 @@ export function listsTree(Box, Text, Button, v) {
         }
       }
       if (cl.more > 0) out.push(Text({ key: 'cmd-more', color: hex(C.dim), children: ['  +' + cl.more + ' earlier'] }))
+    }
+  }
+  const al = settings.features.agents && v.agentLog && v.agentLog.total > 0 ? v.agentLog : null
+  if (al) {
+    out.push(header('sec:agents', al.open, [Text({ color: hex(C.soft), bold: true, children: ['agents '] }), Text({ color: hex(al.total > 0 ? C.soft : C.dim), children: [al.running + ' running \u00b7 ' + al.total + ' total'] })]))
+    if (al.open) {
+      for (const it of al.items) {
+        const color = it.status === 'running' ? C.orange : it.status === 'done' ? C.green : it.status === 'failed' ? C.red : C.dim
+        out.push(
+          Button({
+            key: 'dashlight-list:' + it.key,
+            onPress: noop,
+            children: [
+              Text({ color: hex(C.dim), children: ['  ' + (it.open ? '\u25be ' : '\u25b8 ')] }),
+              Text({ color: hex(color), children: [it.status + ' '] }),
+              Text({ bold: true, children: [it.label + ' '] }),
+              Text({ wrap: 'truncate-end', color: hex(C.dim), children: [it.task] }),
+            ],
+          }),
+        )
+        if (it.open) {
+          out.push(Text({ key: 'ag-' + it.key + '-t', wrap: 'truncate-end', children: ['      ' + it.steps + (it.steps === 1 ? ' step' : ' steps')] }))
+          if (it.cmds.length === 0 && it.files.length === 0) out.push(Text({ key: 'ag-' + it.key + '-n', color: hex(C.dim), children: ['      no commands or files yet'] }))
+          it.cmds.forEach((c, i) => out.push(Text({ key: 'ag-' + it.key + '-c' + i, wrap: 'truncate-end', color: hex(c.status === 'failed' ? C.red : c.status === 'running' ? C.orange : C.dim), children: ['      $ ' + c.command.split('\n')[0]] })))
+          it.files.forEach((f, i) => out.push(Text({ key: 'ag-' + it.key + '-f' + i, wrap: 'truncate-start', color: hex(C.dim), children: ['      ' + (f.kind === 'write' ? 'SAVED ' : 'READ  ') + f.path] })))
+        }
+      }
     }
   }
   const fl = settings.features.docs ? v.fileLog : null
