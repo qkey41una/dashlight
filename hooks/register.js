@@ -103,6 +103,16 @@ function refreshOnOpen($) {
 }
 
 export function register(on, options) {
+// Top-level so `$` may be passed to it (see the static checks in the wiki)
+// Once per process: a pane the person closed does not come back after /clear or a resume
+let autoOpened = false
+async function openAtStart($) {
+  if (autoOpened) return
+  autoOpened = true
+  refreshOnOpen($)
+  await $.ui.open({ id: DECK_PANE, title: 'Dashboard', rows: 46, columns: settings.paneColumns, ...(settings.background === 'transparent' ? { backgroundColor: 'transparent' } : {}) })
+}
+
   // Colours, switches and the background. The theme is refined at session start, when Claude Code's
   // own theme can be read; until then "auto" is dark.
   applyOptions(options)
@@ -162,6 +172,9 @@ export function register(on, options) {
       $.clock.after(250, () => primeUsage($).catch(() => {}))
       $.clock.after(600, () => replayHistory($).catch(() => {}))
     } catch (err) {
+      // Open the dashboard beside the chat without asking for focus. Opened by the mod itself, the engine shows it
+      // only in a wide terminal (144 columns, 110 once the person has opened it themselves); /deck always works.
+      $.clock.after(700, () => openAtStart($).catch(() => {}))
       // display only
     }
     return next(e)
