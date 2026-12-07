@@ -222,6 +222,7 @@ function trimAgents() {
     const gone = state.agents.splice(at < 0 ? 0 : at, 1)[0]
     state.listOpen.delete('agent:' + gone.id)
     state.evicted.add(gone.id) // not to be adopted again from the list
+    if (state.evicted.size > 100) state.evicted.clear()
   }
 }
 
@@ -269,7 +270,8 @@ export async function setSession($, cwd, home) {
 // The permission mode changed (shift+tab, a command, a plan accepted): the engine says so at once, so the mode on
 // the dashboard follows, and does not wait for the next read of the transcript
 export async function onModeSet($, value) {
-  if (typeof value !== 'string' || value === '' || value === state.mode) return
+  // only the names the engine's modes go by; anything else is not a mode this knows how to write
+  if (typeof value !== 'string' || !['default', 'plan', 'acceptEdits', 'bypassPermissions', 'dontAsk', 'auto'].includes(value) || value === state.mode) return
   state.mode = value
   state.modeLive = true // the engine's word is newer than anything the transcript says
   await touch($)
@@ -1825,6 +1827,22 @@ export async function onShellPress($, element) {
 
 // What the box above the prompt says besides the band's line: what is configured, the permission mode, main, the
 // agents that are running or just ended, and the todo's current step: a line each
+// The permission mode as Claude Code's own line under the prompt writes it (read from the 2.1.337 build): a pause
+// sign for manual and plan, a double play sign for the modes that act on their own; nothing when the mode is not known
+export function modeLine(mode) {
+  const C = COLORS
+  const table = {
+    default: { symbol: '\u23f8', text: 'manual mode', color: C.dim },
+    plan: { symbol: '\u23f8', text: 'plan mode', color: C.green },
+    acceptEdits: { symbol: '\u23f5\u23f5', text: 'accept edits', color: C.purple },
+    bypassPermissions: { symbol: '\u23f5\u23f5', text: 'bypass permissions', color: C.red },
+    dontAsk: { symbol: '\u23f5\u23f5', text: "don't ask", color: C.red },
+    auto: { symbol: '\u23f5\u23f5', text: 'auto mode', color: C.amber },
+  }
+  const row = table[mode]
+  return row || null
+}
+
 export function compactRows(Box, Text, v, cols) {
   const C = COLORS
   const out = []
@@ -1836,8 +1854,9 @@ export function compactRows(Box, Text, v, cols) {
     const pieces = [...n(v.env.claudeMd, 'CLAUDE.md'), sep, ...n(v.env.rules, 'rules'), sep, ...n(v.env.unreadable && v.env.mcp === 0 ? '?' : v.env.mcp, 'MCPs'), sep, ...n(v.env.hooks, 'hooks')]
     out.push(Box({ key: 'cm-env', flexDirection: 'row', children: fitPieces(pieces, cols || 200).map(([t, color, bold], i) => Text({ key: 'ev' + i, color: hex(color), bold: bold === true, children: [t] })) }))
   }
-  if (settings.features.mode && modeText(v.mode)) {
-    out.push(Box({ key: 'cm-mode', flexDirection: 'row', children: [Text({ color: hex(modeColor(v.mode)), bold: true, children: ['\u25b6\u25b6 ' + modeText(v.mode) + ' mode on'] }), Text({ color: hex(C.dim), children: [' (shift+tab to cycle)'] })] }))
+  const m = settings.features.mode ? modeLine(v.mode) : null
+  if (m) {
+    out.push(Box({ key: 'cm-mode', flexDirection: 'row', children: [Text({ color: hex(m.color), bold: true, children: [m.symbol + ' ' + m.text + ' on'] }), Text({ color: hex(C.dim), children: [' (shift+tab to cycle)'] })] }))
   }
   const live = v.main.status === 'planning' || v.main.status === 'driving' || v.main.status === 'waiting'
   const row = (key, mark, markColor, name, text, textColor) =>
@@ -2003,14 +2022,15 @@ export function fitPieces(pieces, cols) {
 // being asked there, or there is no room
 // Whether the framed box above the prompt is showing now: the band under it steps aside, its line is in the box
 let inlineOpen = false
-let inlineFlipAt = 0
+let inlineFlips = []
 export function setInlineOpen($, open) {
   if (inlineOpen === open) return
   inlineOpen = open
-  // at most once a second, so two renders that disagree can never repaint each other in a loop
+  // every change is repainted, but a run of more than five in a second is two renders disagreeing: stop it there
   const t = Date.now()
-  if (t - inlineFlipAt < 1000) return
-  inlineFlipAt = t
+  inlineFlips = inlineFlips.filter((x) => t - x < 1000)
+  if (inlineFlips.length >= 5) return
+  inlineFlips.push(t)
   quiet($.ui.invalidate('ui.render'))
 }
 

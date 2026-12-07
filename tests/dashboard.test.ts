@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -2588,4 +2588,17 @@ test('the picture has a scripts card when the view has commands, follows the she
   }
   const withAgentCmd = { ...v, agents: v.agents.map((a: any, i: number) => (i === 0 ? { ...a, chips: [], cmds: [{ id: 'x', command: 'git diff', status: 'done' }] } : a)) }
   expect(differs(plain, drawDeckImage(withAgentCmd, 20000, 100, 44, {}).img.data)).toBe(true)
+})
+
+test('each permission mode is written as Claude Code writes it: manual and plan with a pause sign, the self-acting ones with a double play sign', () => {
+  expect(modeLine('default')).toMatchObject({ symbol: '\u23f8', text: 'manual mode' })
+  expect(modeLine('plan')).toMatchObject({ symbol: '\u23f8', text: 'plan mode' })
+  expect(modeLine('acceptEdits')).toMatchObject({ symbol: '\u23f5\u23f5', text: 'accept edits' })
+  expect(modeLine('bypassPermissions')).toMatchObject({ symbol: '\u23f5\u23f5', text: 'bypass permissions' })
+  expect(modeLine('dontAsk')).toMatchObject({ symbol: '\u23f5\u23f5', text: "don't ask" })
+  expect(modeLine('auto')).toMatchObject({ symbol: '\u23f5\u23f5', text: 'auto mode' })
+  expect(modeLine('')).toBe(null) // not known: nothing is claimed
+  const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+  const flat = (n: any): string => (Array.isArray(n) ? n.map(flat).join('') : n && typeof n === 'object' ? flat(n.children) : String(n ?? ''))
+  expect(compactRows(el('Box'), el('Text'), { ...snapshot(NOW), mode: 'default' }).map(flat).join('\n')).toContain('\u23f8 manual mode on')
 })

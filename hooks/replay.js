@@ -107,7 +107,10 @@ function finish(out, call, failed, result, at, home, id) {
   const kind = WRITE_TOOLS.has(call.name) ? 'write' : 'read'
   for (const key of ['file_path', 'path', 'notebook_path']) if (isMd(input[key])) out.docs.push({ path: input[key], kind, at })
   // the file lists take every file a tool names (not a Grep's folder), whatever its extension
-  for (const key of ['file_path', 'notebook_path']) if (typeof input[key] === 'string' && input[key].startsWith('/') && !isMd(input[key])) out.files.push({ path: normalize(input[key]), kind, at })
+  for (const key of ['file_path', 'notebook_path']) if (typeof input[key] === 'string' && !isMd(input[key])) {
+      const path = resolvePath(input[key], null, call.cwd, home)
+      if (path) out.files.push({ path, kind, at })
+    }
   if (call.name === 'Bash' && typeof input.command === 'string') {
     for (const [word, kind, dir] of bashNotes(input.command)) {
       const path = resolvePath(word, dir, call.cwd, home)

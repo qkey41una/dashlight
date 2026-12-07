@@ -112,7 +112,12 @@ async function openAtStart($) {
   if (autoOpened) return
   autoOpened = true
   refreshOnOpen($)
-  await $.ui.open({ id: DECK_PANE, title: 'Dashboard', rows: 46, columns: settings.paneColumns, ...(settings.background === 'transparent' ? { backgroundColor: 'transparent' } : {}) })
+  // a refused open is tried again at the next start
+  try {
+    await $.ui.open({ id: DECK_PANE, title: 'Dashboard', rows: 46, columns: settings.paneColumns, ...(settings.background === 'transparent' ? { backgroundColor: 'transparent' } : {}) })
+  } catch (err) {
+    autoOpened = false
+  }
 }
 
 export function register(on, options) {
@@ -234,7 +239,9 @@ export function register(on, options) {
           const kind = WRITE_TOOLS.has(e.tool) ? 'write' : 'read'
           for (const key of ['file_path', 'notebook_path']) {
             if (typeof e[key] === 'string' && !e[key].toLowerCase().endsWith('.md')) {
-              const abs = absPathOf(e[key], null)
+              // a tool's own file_path is a path, not shell text: no stripping of trailing punctuation
+              const own = expandHome(e[key])
+              const abs = normalizePath(own.startsWith('/') ? own : workDir + '/' + own)
               if (!abs.includes('$') && e.agentId === undefined) await onFile($, abs, kind)
             }
           }
