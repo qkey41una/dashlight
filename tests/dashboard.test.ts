@@ -1380,9 +1380,11 @@ test('the breakdown is read at most every 20 seconds, keeps the last reading on 
 
 test('the window bar is drawn, switchable, and the text version names the groups', async () => {
   applyOptions({})
-  const on = drawDeckImage(demoState(14), 14000, 64, 140, {})
+  // (the picture's own scripts card is left out here: the demo's lists would fill the spare height on one side only)
+  const bare = { ...demoState(14), cmdLog: undefined }
+  const on = drawDeckImage(bare, 14000, 64, 140, {})
   applyOptions({ show_breakdown: false })
-  const off = drawDeckImage(demoState(14), 14000, 64, 140, {})
+  const off = drawDeckImage(bare, 14000, 64, 140, {})
   applyOptions({})
   expect(on.rows).toBeGreaterThan(off.rows)
   const el = (type: string) => (props: any) => ({ type, props, children: props.children })
@@ -2575,7 +2577,7 @@ test('the permission mode follows a change the engine reports, at once', async (
 })
 
 test('the picture has a scripts card when the view has commands, follows the shells switch, and the agent card shows its latest command', () => {
-  const v = demoState(20)
+  const v = { ...demoState(20), cmdLog: undefined }
   const plain = drawDeckImage(v, 20000, 100, 44, {}).img.data
   const withCmds = { ...v, cmdLog: { total: 2, failed: 0, open: false, more: 0, items: [{ key: 'a', command: 'npm test', status: 'done' }, { key: 'b', command: 'make', status: 'failed' }] } }
   const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
@@ -2707,7 +2709,7 @@ test('a running agent shows in a short pane too (on the main card), and in a roo
 
 test('the chain from the main card to an agent is there at rest too, drawn like the advisor line above it, whenever the pane has room for a line', () => {
   const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
-  const base = demoState(2)
+  const base = { ...demoState(2), cmdLog: undefined }
   const idle = { ...base, main: { status: 'idle', task: 'waiting for a task', doneAt: 0 }, agents: [], advisor: { ...base.advisor, status: 'idle' }, attention: null }
   const withAgents = drawDeckImage(idle, 5000, 64, 30, { noDocs: true })
   let without: any
@@ -2740,4 +2742,16 @@ test('an opened command adds its own lines under its row in the activity list, a
   expect(build()).toBe(folded + 3) // its three output lines
   await toggleList($, 'cmd:c1')
   expect(build()).toBe(folded)
+})
+
+test('the demo shows the same activity list a real session does, not a card of its own', async ($, on) => {
+  const clock = mock.clock(on)
+  on('command.register', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  await $.command.run({ command: 'deck-demo', args: '' })
+  await clock.advance(1000)
+  expect(await ui.find({ key: 'activity' })).toBeDefined()
+  expect(await ui.find({ key: 'dashlight-list:seg:files' })).toBeDefined()
+  await ui.unmount()
 })

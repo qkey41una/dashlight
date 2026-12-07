@@ -1312,7 +1312,10 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   // not dropped: they are folded into two lines (and the tools into one), so that every one of them has a place in
   // any pane a person is likely to have.
   const dense = rows < 44
-  const plan = hudPlan(view, now, W - 2 * PAD, ['usage', 'activity', 'changes', 'setup'], wide ? 22 : Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58))), dense)
+  // the setup row (what is configured, the cache) is two rows and the least urgent card: in a pane with the height for it
+  // it is given its own room, so it is there in a real session as it is in the demo, and does not go first as the share tightens
+  const setupRoom = rows >= 28 && settings.features.env && view.env ? 2 : 0
+  const plan = hudPlan(view, now, W - 2 * PAD, ['usage', 'activity', 'changes', 'setup'], (wide ? 22 : Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58)))) + setupRoom, dense)
   // Positions from here on are in pixels with a fixed gap, not rounded to text rows: every card is
   // the same distance from the one above
   const cardsTop = y * CH + 6

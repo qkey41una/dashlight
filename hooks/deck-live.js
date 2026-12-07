@@ -821,7 +821,8 @@ function outputTail(r) {
   if (!r || typeof r !== 'object') return []
   const text = [typeof r.stdout === 'string' ? r.stdout : '', typeof r.stderr === 'string' ? r.stderr : ''].filter((t) => t !== '').join('\n')
   if (text === '') return []
-  return tailLines(stripAnsi(text.slice(-65536)).split('\n').map((l) => redact(l)).join('\n'), TAIL_LINES, 70)
+  // masked over the whole text before it is split into lines, so a secret that spans lines is seen whole
+  return tailLines(redact(stripAnsi(text.slice(-65536))), TAIL_LINES, 70)
 }
 
 // A foreground Bash call is starting (or, from a replay, already over: `status` says how it ended)
@@ -2061,7 +2062,9 @@ export async function paneTree($, e) {
   const textRowsWanted = settings.features.log ? Math.max(3, Math.min(5, Math.floor(bodyRows * 0.1))) : 1
   // the picture has a card for the files, the scripts and each agent: only the background shells stay as pressable lines
   const shellLines = shellsTree(Box, Text, Button, v)
-  const availBase = bodyRows - textRowsWanted - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)
+  // the event lines come after the picture and take what it leaves: only one row is kept back for them, so the picture
+  // (and the setup row in it) is not shortened for lines that are mostly not there
+  const availBase = bodyRows - 1 - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)
   // A short pane's picture is only the header, the gauges and the cast: what it has no room for goes under it as a
   // digest, whose rows come out of the picture's height, so the whole still fits the pane
   const digest = availBase < STRIP_ROWS ? digestRows({ Box, Text }, v) : []

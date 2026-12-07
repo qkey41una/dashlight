@@ -84,6 +84,32 @@ function demoReceipt(t, cost) {
   }
 }
 
+// The files read and saved so far, newest first, in the shape the activity list reads
+function demoFileLog(t) {
+  const files = [
+    ['/Users/dev/my-project/docs/architecture.md', 'read', 2],
+    ['/Users/dev/my-project/src/auth/session.ts', t > 9 ? 'write' : 'read', 2],
+    ['/Users/dev/my-project/rules/coding-style.md', 'read', 1],
+    ['/Users/dev/my-project/CLAUDE.md', 'read', 1],
+    ['/Users/dev/.claude/skills/kb-ingest/SKILL.md', 'read', 1],
+  ].slice(0, 1 + Math.min(4, Math.floor(t / 3)))
+  const items = files.map(([path, kind, count], i) => ({ key: 'file:' + path, path, kind, count, at: 1000 * (files.length - i), open: false }))
+  const write = items.filter((f) => f.kind === 'write').length
+  return { total: items.length, read: items.length - write, write, open: false, items: items.slice(0, 6), more: 0 }
+}
+
+// The commands run so far, newest first
+function demoCmdLog(t) {
+  const all = [
+    { key: 'cmd:1', command: 'git status --short', status: 'done' },
+    { key: 'cmd:2', command: 'npm run build', status: 'done' },
+    { key: 'cmd:3', command: 'npm test -- auth', status: t >= 10.5 ? 'failed' : 'done' },
+    { key: 'cmd:4', command: 'npm test', status: t < 14 ? 'running' : 'done' },
+  ].slice(0, Math.max(1, Math.min(4, Math.floor(t / 4) + 1)))
+  const items = all.reverse().map((c) => ({ ...c, ranMs: 1200, open: false, out: [] }))
+  return { total: items.length + 20, failed: items.filter((c) => c.status === 'failed').length, open: false, items, more: 0 }
+}
+
 export function demoState(t) {
   const ctx = 0.08 + 0.38 * clamp01(t / 28)
   const cost = 0.02 + 0.39 * clamp01(t / 28)
@@ -147,6 +173,10 @@ export function demoState(t) {
       { name: 'MEMORY.md', type: 'memory', kind: t > 22 ? 'write' : 'read', count: 3 },
     ].slice(0, 1 + Math.min(4, Math.floor(t / 3))),
     docsTotals: { read: 4 + Math.floor(t / 4), write: t > 22 ? 1 : 0 },
+    // the same lists a real session has, so the demo shows the activity list the pane draws for them
+    fileLog: demoFileLog(t),
+    cmdLog: demoCmdLog(t),
+    activitySeg: 'files',
     main: {
       status: t < 2 ? 'idle' : t < 5 ? 'planning' : t < 25 ? 'driving' : t < 28 ? 'verifying' : 'done',
       task: t < 2 ? 'waiting for a task' : t < 5 ? 'new task received · planning' : t < 25 ? 'drives the build · writes diffs · runs tests' : t < 28 ? 'verify · all checks passed' : 'shipped · all checks passed',
