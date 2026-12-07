@@ -37,6 +37,52 @@ export const H_AGENT = 3 * CH + (CH - 4) + 2 * INSET_Y // three rows and a row o
 
 // ------------------------------------------------------------------ small pieces
 
+// The time of the picture being drawn, for the parts that move on their own (a card's travelling edge)
+let frameNow = 0
+
+// A comet: a bright head at distance d along a path, and a tail of fainter, smaller dots behind it
+function comet(img, p, d, color, tail, r) {
+  for (let k = tail; k >= 0; k--) {
+    const at = d - k * 3.2
+    if (at < 0 || at > p.total) continue
+    const [x, y] = p.at(at)
+    const f = 1 - k / (tail + 1)
+    disc(img, x, y, Math.max(0.9, r * (0.35 + 0.65 * f)), color, 0.16 + 0.84 * f * f, k === 0 ? r * 2.2 : 0, 0.35)
+  }
+}
+
+// A ring that grows out of a point and fades as it goes: phase 0..1
+function ring(img, cx, cy, color, phase, maxR) {
+  const r = 3 + maxR * phase
+  const a = 0.6 * (1 - phase) * (1 - phase)
+  for (let i = 0; i < 36; i++) {
+    const t = (i / 36) * Math.PI * 2
+    blend(img, cx + Math.cos(t) * r, cy + Math.sin(t) * r, color, a)
+  }
+}
+
+// Bars that rise and fall out of step, like a level meter: something is being read or said right now
+function equalizer(img, x, y, color) {
+  for (let i = 0; i < 5; i++) {
+    const h = 3 + Math.round(9 * (0.5 + 0.5 * Math.sin(frameNow / 150 + i * 1.7)) * (0.55 + 0.45 * Math.sin(frameNow / 410 + i)))
+    roundRect(img, x + i * 5, y + 12 - h, 3, h, 1.5, { fill: color, fillAlpha: 0.9 })
+  }
+}
+
+// A bright arc that travels around the edge of a working card
+function edgeSweep(img, x, y, w, h, r, color) {
+  const c = r * 0.55
+  const pts = [[x + r, y], [x + w - r, y], [x + w - c, y + c], [x + w, y + r], [x + w, y + h - r], [x + w - c, y + h - c], [x + w - r, y + h], [x + r, y + h], [x + c, y + h - c], [x, y + h - r], [x, y + r], [x + c, y + c], [x + r, y]]
+  const p = pathInfo(pts)
+  const head = ((frameNow / 1000) * 210) % p.total
+  for (let k = 0; k < 44; k++) {
+    const at = (head - k * 2 + p.total) % p.total
+    const [px, py] = p.at(at)
+    const f = 1 - k / 44
+    disc(img, px, py, 1.1 + 1.1 * f, color, Math.min(1, 1.1 * f * f), k === 0 ? 5 : 0, 0.4)
+  }
+}
+
 function card(img, x, y, w, h, accent, active) {
   roundRect(img, x, y, w, h, R_CARD, {
     fill: C.panel,
@@ -48,7 +94,10 @@ function card(img, x, y, w, h, accent, active) {
     stroke: active ? accent : C.line,
     strokeAlpha: active ? 0.95 : 0.4,
   })
-  if (active) roundRect(img, x + 1, y + 1, w - 2, h - 2, R_CARD - 1, { fill: accent, fillAlpha: 0.05 })
+  if (active) {
+    roundRect(img, x + 1, y + 1, w - 2, h - 2, R_CARD - 1, { fill: accent, fillAlpha: 0.05 })
+    edgeSweep(img, x, y, w, h, R_CARD, accent)
+  }
 }
 
 // A gauge: a round track with quarter ticks, the fill, and a small lit point at its head
@@ -180,19 +229,70 @@ function dotAt(img, cx, cy, color, active, now) {
   }
 }
 
-// A dashed line with round dots on it: they travel slowly when active, and rest dim otherwise
-function link(img, pts, color, active, now) {
+// A dashed line with dots on it. `level` is how much is going on along it: 0 nothing (two dim dots at rest), 1 something
+// is under way (one slow comet), 2 the line is in use (three comets with tails, a ring where each end is, and a
+// brighter line). A boolean still works: true is 2.
+function link(img, pts, color, level, now) {
+  if (level === 'row') {
+    // a line inside one text row: one rail, small comets, no rings, so nothing spills into the rows beside it
+    dashed(img, pts, color, 0.55, 3, 4)
+    const pr = pathInfo(pts)
+    for (let k = 0; k < 2; k++) comet(img, pr, (((now / 1000) * 60 + (k * pr.total) / 2) % pr.total + pr.total) % pr.total, color, 5, 2.2)
+    return
+  }
+  const lv = level === true ? 2 : level === false || level === undefined ? 0 : level
   const p = pathInfo(pts)
-  dashed(img, pts, color, active ? 0.6 : 0.3, 4, 4)
-  for (let k = 0; k < 2; k++) {
-    if (active) {
-      const d = (((now / 1000) * 26 + (k * p.total) / 2) % p.total + p.total) % p.total
-      const [x, y] = p.at(d)
-      disc(img, x, y, 3.4, color, 1, 7, 0.35)
-    } else {
+  if (lv === 0) {
+    dashed(img, pts, color, 0.3, 4, 4)
+    for (let k = 0; k < 2; k++) {
       const [x, y] = p.at(p.total * (0.35 + 0.3 * k))
       disc(img, x, y, 3, color, 0.5)
     }
+    return
+  }
+  const t = now / 1000
+  if (pts.length === 2 && p.total > 24) {
+    // A straight line in use is two rails: a request travelling one way and the answer coming back on the other,
+    // a node on each end, and a ring leaving each node in turn
+    const [[x0, y0], [x1, y1]] = pts
+    const nx = -(y1 - y0) / p.total
+    const ny = (x1 - x0) / p.total
+    const off = 5
+    const rail = (sign) => [[x0 + nx * off * sign, y0 + ny * off * sign], [x1 + nx * off * sign, y1 + ny * off * sign]]
+    const goes = rail(1)
+    const back = rail(-1)
+    dashed(img, goes, color, lv === 2 ? 0.5 : 0.32, 3, 5)
+    dashed(img, back, color, lv === 2 ? 0.5 : 0.32, 3, 5)
+    const pg = pathInfo(goes)
+    const pb = pathInfo([back[1], back[0]])
+    const n = lv === 2 ? 2 : 1
+    const speed = lv === 2 ? 64 : 26
+    for (let k = 0; k < n; k++) {
+      comet(img, pg, (((t * speed + (k * pg.total) / n) % pg.total) + pg.total) % pg.total, color, lv === 2 ? 9 : 5, lv === 2 ? 3 : 2.4)
+      if (lv === 2) comet(img, pb, (((t * speed * 0.8 + (k * pb.total) / n + pb.total / 3) % pb.total) + pb.total) % pb.total, color, 8, 2.6)
+    }
+    disc(img, x0, y0, 3.8, color, 0.95, 9, lv === 2 ? 0.4 : 0.2)
+    disc(img, x1, y1, 3.8, color, 0.95, 9, lv === 2 ? 0.4 : 0.2)
+    if (lv === 2) {
+      const ph = (t / 1.1) % 1
+      // small enough to stay in the card's padding and the gap, off the text of the cards it joins
+      ring(img, x0, y0, color, ph, 9)
+      ring(img, x1, y1, color, (ph + 0.5) % 1, 9)
+    }
+    return
+  }
+  dashed(img, pts, color, lv === 2 ? 0.62 : 0.38, 4, 4)
+  const n = lv === 2 ? 3 : 1
+  const speed = lv === 2 ? 70 : 28
+  for (let k = 0; k < n; k++) {
+    const d = (((t * speed + (k * p.total) / n) % p.total) + p.total) % p.total
+    comet(img, p, d, color, lv === 2 ? 7 : 4, lv === 2 ? 3.2 : 2.6)
+  }
+  if (lv === 2) {
+    const ph = (t / 1.1) % 1
+    ring(img, pts[0][0], pts[0][1], color, ph, 14)
+    const last = pts[pts.length - 1]
+    ring(img, last[0], last[1], color, (ph + 0.5) % 1, 14)
   }
 }
 
@@ -900,7 +1000,7 @@ function effortLevel(effort) {
   return { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 }[effort] || 0
 }
 
-function mainCard(img, x, y, w, h, view, now) {
+function mainCard(img, x, y, w, h, view, now, handOver) {
   // Waiting for the person outranks everything else the card says: it turns amber, pulses, and names what
   // it waits on in words, so it does not rest on the colour
   const att = view.attention
@@ -921,7 +1021,8 @@ function mainCard(img, x, y, w, h, view, now) {
   const lvl = effortLevel(view.effort)
   // five capsules, centred on the text row
   for (let i = 0; i < 5; i++) roundRect(img, x + TEXT_X + 8 * CW + i * 18, r3 + (CH - 8) / 2, 14, 8, 4, { fill: i < lvl ? C.orange : C.track })
-  delegation(img, x + TEXT_X + 8 * CW + 5 * 18 + 24, x + w - INSET_X, r3, view, now)
+  // (only when the agent has no card of its own to be joined to: the pane is too short for one)
+  if (handOver) delegation(img, x + TEXT_X + 8 * CW + 5 * 18 + 24, x + w - INSET_X, r3, view, now)
 }
 
 // While the main session has handed work to another agent, the right of its effort row shows the hand-over: dots
@@ -935,7 +1036,7 @@ function delegation(img, x0, x1, row, view, now) {
   const accent = accentOf(a.kind)
   const mid = row + CH / 2
   const lineW = 5 * CW
-  link(img, [[x0, mid], [x0 + lineW, mid]], accent, true, now)
+  link(img, [[x0, mid], [x0 + lineW, mid]], accent, 'row', now)
   const nameX = x0 + lineW + 12
   const name = fit(a.label, x1 - nameX)
   text(img, SPIN[Math.floor(now / 140) % 4], nameX, row, accent)
@@ -1094,6 +1195,9 @@ export function pickAgents(agents, n) {
   return ranked.slice(0, n).sort((x, y) => x.i - y.i).map((r) => r.a)
 }
 
+// The main session is at work (the lines that join the cards then keep a slow current going)
+const mainBusy = (view) => view.main.status !== 'idle' && view.main.status !== 'done'
+
 const whoColor = (who) => ({ advisor: C.purple, sonnet: C.blue, checker: C.blue, haiku: C.green, swarm: C.green, update: C.amber, main: C.orange, agent: C.amber, model: C.amber }[who] || C.soft)
 
 // Log lines drawn into the picture; only used for previews (the pane uses text for these)
@@ -1122,6 +1226,7 @@ const docsOn = () => settings.features.docs && !skipDocs
 
 export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   shownAgents = []
+  frameNow = now
   skipDocs = Boolean(opts && opts.noDocs)
   const cols = Math.min(MAX_COLS, Math.max(30, colsIn))
   const rows = Math.min(MAX_ROWS, Math.max(6, rowsIn))
@@ -1180,16 +1285,18 @@ function wideGraph(img, view, now, cols, rows, y0) {
   const advActive = view.advisor.status === 'consulting'
   const advH = advisorHeight(view, false, rows < 34)
   advisorCard(img, PAD, top, advCols * CW, advH, view, now, false, rows < 34)
-  mainCard(img, mainCol * CW, top, mainWpx, H_ROWS3, view, now)
+  mainCard(img, mainCol * CW, top, mainWpx, H_ROWS3, view, now, false)
 
   const my = top + Math.round(H_ROWS3 / 2)
-  link(img, [[PAD + advCols * CW, my], [mainCol * CW, my]], C.purple, advActive, now)
+  link(img, [[PAD + advCols * CW, my], [mainCol * CW, my]], C.purple, advActive ? 2 : mainBusy(view) ? 1 : 0, now)
   text(img, 'consult', PAD + advCols * CW + 6, my - CH - 2, advActive ? C.purple : C.dim)
+  if (advActive) equalizer(img, PAD + advCols * CW + 6 + 8 * CW, my - CH - 1, C.purple)
 
   // a fixed number of slots, from the pane's width alone: an agent takes a slot, it never resizes the rest
   const n = mainWpx >= 640 ? 3 : 2
   const shown = pickAgents(view.agents, n)
-  shownAgents = [...new Set([...shownAgents, ...shown.map((a) => a.id)])] // the main card may have named one already
+  // (an agent the slots leave out is written under the picture by the pane)
+  shownAgents = [...new Set([...shownAgents, ...shown.map((a) => a.id)])]
   const gap = 12
   const cw = Math.floor((mainWpx - gap * (n - 1)) / n)
   const subTop = top + H_ROWS3 + 3 * CH
@@ -1245,7 +1352,7 @@ function stackGraph(img, view, now, cols, rows, y0) {
   const spaceRows = rows * CH
   const f = settings.features
   let y = y0 * CH
-  const linkH = Math.round(1.6 * CH)
+  const linkH = Math.round(1.8 * CH)
 
   // advisor (folded unless it is consulting and there is room), then the main session. In a short pane
   // the advisor is the first thing to go, so the main card is never cut in half.
@@ -1255,12 +1362,15 @@ function stackGraph(img, view, now, cols, rows, y0) {
     const advActive = view.advisor.status === 'consulting'
     advisorCard(img, left, y, wCard, advH, view, now, true, rows < 34)
     y += advH
-    link(img, [[lineX, y], [lineX, y + linkH]], C.purple, advActive, now)
+    link(img, [[lineX, y], [lineX, y + linkH]], C.purple, advActive ? 2 : mainBusy(view) ? 1 : 0, now)
     text(img, 'consult', lineX + 14, y + Math.round(linkH / 2 - CH / 2), advActive ? C.purple : C.dim)
+    if (advActive) equalizer(img, lineX + 14 + 8 * CW, y + Math.round(linkH / 2 - CH / 2) + 1, C.purple)
     y += linkH
   }
   const mainH = H_ROWS3
-  mainCard(img, left, y, wCard, mainH, view, now)
+  // does the pane have room for an agent's card under the main one? Not: the main card carries the hand-over itself
+  const cardRoom = f.agents && Math.floor((spaceRows - (y + mainH + linkH)) / (H_AGENT + linkH)) >= 1
+  mainCard(img, left, y, wCard, mainH, view, now, f.agents && !cardRoom)
   y += mainH
 
   // agents: a fixed number of slots, from the pane alone (two in a tall pane, else one). An agent that

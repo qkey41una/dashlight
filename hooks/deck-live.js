@@ -1961,7 +1961,8 @@ export async function paneTree($, e) {
     return Box({ flexDirection: 'column', children: [...rows, ...shellLines, ...logLines(Box, Text, lines)] })
   }
 
-  const textRowsWanted = settings.features.log ? Math.max(3, Math.min(9, Math.floor(bodyRows * 0.22))) : 1
+  // the event lines are few now (errors, edits, models): a small share of the pane, the rest is the picture's
+  const textRowsWanted = settings.features.log ? Math.max(3, Math.min(5, Math.floor(bodyRows * 0.1))) : 1
   // the picture has a card for the files, the scripts and each agent: only the background shells stay as pressable lines
   const shellLines = shellsTree(Box, Text, Button, v)
   const availBase = bodyRows - textRowsWanted - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)

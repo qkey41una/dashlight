@@ -1441,12 +1441,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '4edb919d:640x946',
-  'dark-64x44-end': 'b191dd48:640x946',
-  'light-64x40-run': 'a46a5d95:640x880',
-  'dark-50x26-narrow': '418f1d7f:500x572',
-  'dark-64x40-empty': 'efd2e17c:640x880',
-  'solid-64x30-run': '972825b0:640x660',
+  'dark-64x44-run': '8622e5cb:640x968',
+  'dark-64x44-end': '34c104f1:640x968',
+  'light-64x40-run': 'ae24ff20:640x880',
+  'dark-50x26-narrow': '410e9009:500x572',
+  'dark-64x40-empty': '7ac3fdfe:640x880',
+  'solid-64x30-run': '61c0af2f:640x660',
   // GOLDEN-END
 }
 
@@ -2676,4 +2676,27 @@ test('with the files box in the pane, the picture leaves its own files card out,
     sizes.push(filesBox(el('Box'), el('Text'), link, snapshot(NOW), 60).children.length)
   }
   expect(sizes).toEqual([4, 4, 4]) // the title and three lines, whatever the number of files
+})
+
+test('the flow between the cards moves when something is under way, and is still when nothing is', () => {
+  const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
+  const idle = { ...demoState(2), main: { status: 'idle', task: 'waiting for a task', doneAt: 0 }, agents: [], advisor: { ...demoState(2).advisor, status: 'idle' }, attention: null }
+  expect(differs(drawDeckImage(idle, 1000, 64, 46, {}).img.data, drawDeckImage(idle, 1400, 64, 46, {}).img.data)).toBe(false)
+  const consulting = { ...idle, advisor: { ...idle.advisor, status: 'consulting' } }
+  expect(differs(drawDeckImage(consulting, 1000, 64, 46, {}).img.data, drawDeckImage(consulting, 1400, 64, 46, {}).img.data)).toBe(true)
+  // a working main session keeps a slow current going on the line to the advisor
+  const driving = { ...idle, main: { status: 'driving', task: 'x', doneAt: 0 } }
+  expect(differs(drawDeckImage(driving, 1000, 64, 46, {}).img.data, drawDeckImage(driving, 1400, 64, 46, {}).img.data)).toBe(true)
+})
+
+test('a running agent shows in a short pane too (on the main card), and in a roomy one on its own card', () => {
+  const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
+  const base = { ...demoState(2), agents: [], attention: null }
+  const run = { ...base, agents: [{ id: 'cr', kind: 'checker', label: 'code-review', role: '', status: 'running', task: 'review', detail: 'Reading a file', chips: [], steps: 1, tokens: 1 }] }
+  for (const rows of [24, 46]) {
+    const a = drawDeckImage(base, 3000, 64, rows, {})
+    const b = drawDeckImage(run, 3000, 64, rows, {})
+    expect(differs(a.img.data, b.img.data)).toBe(true)
+    expect(b.agentsShown).toContain('cr')
+  }
 })
