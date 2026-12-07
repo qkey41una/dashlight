@@ -11,7 +11,7 @@ A Claude Code mod that draws a live dashboard in a pane. It only watches: it nev
 
 - `/deck` opens the dashboard beside or above the prompt.
 - `/deck-full` uses the whole window.
-- `/deck-demo` plays a 34 second scripted run, marked DEMO, to check the look and the animation.
+- `/deck-demo` plays a 34 second scripted run, marked demo, to check the look and the animation.
 - `/deck-info` reports the pane's width and height, where it is seated, and what the dashboard was drawn with. Use it when the dashboard looks too wide, too narrow or cut off.
 
 ## What it shows
@@ -23,7 +23,7 @@ A Claude Code mod that draws a live dashboard in a pane. It only watches: it nev
 - A one-line band above the prompt, and a message when context or a limit passes a threshold.
 - Counts of CLAUDE.md files, rules, MCP servers and hooks, counted from the same files and by the same rules as claude-hud.
 - Tool tallies for the main loop (`Bash ×17`, failures apart), the tool running now, and todo progress.
-- The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
+- The files read or saved, newest first, any kind: each with its folder in full and a dot for what it is (rule, skill, CLAUDE.md, memory, other).
 - The advisor, the main session and each subagent, with dots travelling along the links.
 
 The session name is read from the transcript (a `/rename` or `--name` name, else the generated title); it can take a prompt or two to appear. The advisor's replies are encrypted, so only the count and timing show; the three consult moments are inferred and say so.

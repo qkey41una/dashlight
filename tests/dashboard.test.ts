@@ -1444,12 +1444,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '2b2b9211:640x968',
-  'dark-64x44-end': '9f462207:640x968',
-  'light-64x40-run': '0358701d:640x880',
-  'dark-50x26-narrow': 'a63cbf99:500x572',
+  'dark-64x44-run': '3e935dfd:640x968',
+  'dark-64x44-end': '2ddd2c04:640x968',
+  'light-64x40-run': 'a4554f2e:640x880',
+  'dark-50x26-narrow': '7a5345c2:500x572',
   'dark-64x40-empty': '94791d2a:640x880',
-  'solid-64x30-run': '1a7375ec:640x660',
+  'solid-64x30-run': 'c8580f36:640x660',
   // GOLDEN-END
 }
 
@@ -2776,7 +2776,7 @@ test('the files and scripts openers are one plain line, and a press on an open l
   expect(snapshot(NOW).activityOpen).toBe('scripts')
 })
 
-test('changes: with no edit by a tool, the card takes what git says the working tree changed, and a tool edit takes over', async () => {
+test('changes: in a repository the card takes what git says the working tree changed, and keeps to it when a tool edit arrives', async () => {
   resetDeck()
   const run = (answers: Record<string, any>) => fake$({ process: { run: async (argv: string[]) => answers[argv.slice(1).join(' ')] ?? { exitCode: 1, stdout: '' } } })
   await refreshGit(
@@ -2791,7 +2791,7 @@ test('changes: with no edit by a tool, the card takes what git says the working 
   expect(v.changes).toMatchObject({ added: 15, removed: 2, files: 5, fromGit: true })
   expect(v.files.length).toBe(3) // the first three, in git's order (a name with non-ASCII letters is read back whole, below)
   expect(v.files.map((f: any) => f.path)).toEqual(['src/a.ts', 'src/b.ts', 'logo.png']) // git's order
-  // an edit the tool reports is this session's own, and is what the card says from then on
+  // a tool edit does not switch the card to another base: git's figures stand until git itself says otherwise
   await onToolEnd(fake$(), { tool: 'Edit', file_path: '/p/x.ts', tool_use_id: 'e1' }, { result: { filePath: '/p/x.ts', structuredPatch: [{ lines: ['+a', '-b'] }] } })
-  expect(snapshot(1000).changes).toMatchObject({ added: 1, removed: 1, files: 1 })
+  expect(snapshot(1000).changes).toMatchObject({ added: 15, removed: 2, files: 5, fromGit: true })
 })

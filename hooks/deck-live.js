@@ -324,8 +324,8 @@ export async function refreshGit($, cwd) {
         // no upstream: nothing to say
       }
       state.git = { files: porcelain.length, ahead, behind }
-      // (skipped while the tool edits are what the card shows: git is asked only when it would be read)
-      state.gitChanges = state.changes.files.size === 0 && settings.features.files ? await readNumstat($, cwd, porcelain) : null
+      // (asked only when the card that shows it is on)
+      state.gitChanges = settings.features.files ? await readNumstat($, cwd, porcelain) : null
     }
   } catch (err) {
     state.branch = ''
@@ -948,8 +948,10 @@ function noteAgentCall(e) {
     if (typeof e[key] === 'string' && e[key] !== '') {
       card.files = card.files || []
       const at = card.files.findIndex((f) => f.path === redact(e[key]).slice(0, 300))
+      // saved once stays saved, as in the main lists
+      const wasWrite = at >= 0 && card.files[at].kind === 'write'
       if (at >= 0) card.files.splice(at, 1)
-      card.files.push({ path: redact(e[key]).slice(0, 300), kind: WRITE_TOOL_NAMES.has(e.tool) ? 'write' : 'read', seq: ++toolSeq })
+      card.files.push({ path: redact(e[key]).slice(0, 300), kind: wasWrite || WRITE_TOOL_NAMES.has(e.tool) ? 'write' : 'read', seq: ++toolSeq })
       if (card.files.length > CARD_KEEP) card.files.shift()
     }
   }
@@ -1447,9 +1449,10 @@ export async function onAppend($, e) {
 // ---------------------------------------------------------------- the view
 
 // The session's code changes so far: lines added and removed, and how many files
-// Whether the changes are what git says (no tool edit was reported this session) rather than what the tools did
+// Whether the changes are what git says: in a repository the working tree is the truth, whoever changed it (a tool, a
+// command, an editor), and one base does not give way to another as the first tool edit arrives. Outside one, the tools'.
 function usingGit(st) {
-  return st.changes.files.size === 0 && st.gitChanges !== null && st.gitChanges.files.length > 0
+  return st.gitChanges !== null && st.gitChanges.files.length > 0
 }
 
 function changesView(st) {
@@ -1854,7 +1857,7 @@ export function listsTree(Box, Text, Button, v, Link) {
           out.push(Text({ key: 'ag-' + it.key + '-t', wrap: 'truncate-end', children: ['      ' + it.steps + (it.steps === 1 ? ' step' : ' steps')] }))
           if (it.cmds.length === 0 && it.files.length === 0) out.push(Text({ key: 'ag-' + it.key + '-n', color: hex(C.dim), children: ['      no commands or files yet'] }))
           it.cmds.forEach((c, i) => out.push(Text({ key: 'ag-' + it.key + '-c' + i, wrap: 'truncate-end', color: hex(c.status === 'failed' ? C.red : c.status === 'running' ? C.orange : C.dim), children: ['      $ ' + c.command.split('\n')[0]] })))
-          it.files.forEach((f, i) => out.push(Text({ key: 'ag-' + it.key + '-f' + i, wrap: 'truncate-start', color: hex(C.dim), children: ['      ' + (f.kind === 'write' ? 'SAVED ' : 'READ  ') + f.path] })))
+          it.files.forEach((f, i) => out.push(Text({ key: 'ag-' + it.key + '-f' + i, wrap: 'truncate-start', color: hex(C.dim), children: ['      ' + (f.kind === 'write' ? 'saved ' : 'read  ') + f.path] })))
         }
       }
     }
@@ -1873,7 +1876,7 @@ export function listsTree(Box, Text, Button, v, Link) {
             onPress: noop,
             children: [
               Text({ color: hex(C.dim), children: ['  ' + (it.open ? '\u25be ' : '\u25b8 ')] }),
-              Text({ color: hex(w ? C.green : C.dim), children: [(w ? 'SAVED ' : 'READ  ')] }),
+              Text({ color: hex(w ? C.green : C.dim), children: [(w ? 'saved ' : 'read  ')] }),
               Text({ wrap: 'truncate-start', children: [it.path] }),
               Text({ color: hex(C.dim), children: [it.count > 1 ? '  x' + it.count : ''] }),
             ],

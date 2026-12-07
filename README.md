@@ -8,7 +8,7 @@ A live dashboard for Claude Code, in a side pane. It shows what claude-hud shows
   <img src="docs/hero.png" alt="dashlight docked beside a conversation in a Ghostty window: usage gauges, the turn, permission checks, the advisor, subagents and the files read" width="900">
 </p>
 
-<sub>An illustration: dashlight docked beside a conversation in a Ghostty window, composed from the built-in demo render (the DEMO tag is left on). The conversation is made up. It is not a screenshot of a real session.</sub>
+<sub>An illustration: dashlight docked beside a conversation in a Ghostty window, composed from the built-in demo render (the demo tag is left on). The conversation is made up. It is not a screenshot of a real session.</sub>
 
 <p align="center">
   <img src="docs/demo.gif" alt="the pane running the built-in demo for 34 seconds" width="460">
@@ -49,7 +49,7 @@ claude --plugin-dir /path/to/dashlight
 |---|---|
 | `/deck` | Opens the dashboard beside or above the prompt |
 | `/deck-full` | Uses the whole window |
-| `/deck-demo` | Plays a 34 second scripted run (marked DEMO), so you can see it move without a real session |
+| `/deck-demo` | Plays a 34 second scripted run (marked demo), so you can see it move without a real session |
 | `/deck-info` | Says how wide the pane is and what it was drawn with, for when it looks too wide or too narrow |
 
 The pane asks for its width each time it opens (`pane_columns`, default 64). If you drag it to another width, yours wins; close and reopen `/deck` to apply a new setting.
@@ -91,7 +91,7 @@ The dashboard is four cards, then the cast and the files.
 **Agents and files**
 - The advisor, the main session and each subagent as cards. A card has a bright edge only while it is working; idle ones are faint. Each subagent card shows its cost estimate and how much of its context window it has used, from the engine's own list of agents.
 - When Claude stops to wait for you (a permission, your answer, a dialog), the main card turns amber and says `waiting for you` and what for, the band begins with it, and one message shows when the wait starts. It does not rest on the colour: the words are there too.
-- The markdown files read or saved, by kind: rule, skill, CLAUDE.md, memory, other.
+- The files read or saved, newest first, any kind: each with its folder in full and a dot for what it is (rule, skill, CLAUDE.md, memory, other).
 
 **One line above the prompt**
 - A band with model, context, limits, tools, cache, lines changed and session time, visible even when the pane is closed. It repeats what a status line such as claude-hud shows; turn off `show_band` (or the other status line) if you do not want both.

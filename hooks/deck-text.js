@@ -90,7 +90,7 @@ export function textRows(els, v, now) {
   if (f.git && v.branch) tail.push('git:' + v.branch + (v.dirty ? '*' : ''))
   if (v.elapsedMs !== null && v.elapsedMs !== undefined) tail.push(shortSpan(v.elapsedMs))
   if (f.cost && v.cost !== null && v.cost !== undefined) tail.push(money(v.cost))
-  if (v.demo) tail.push('DEMO')
+  if (v.demo) tail.push('demo')
   out.push(row([...head, ['   ' + tail.join('  '), C.soft]]))
   // waiting for the person comes straight after the header, in words as well as colour
   if (f.attention && v.attention) out.push(row([['! waiting for ' + v.attention.label, C.amber, true]]))
@@ -177,7 +177,7 @@ export function textRows(els, v, now) {
     const t = v.docsTotals || { read: 0, write: 0 }
     out.push(row([[' ', undefined]]))
     out.push(row([['docs ', C.soft, true], [t.read + ' read · ' + t.write + ' saved', C.dim]]))
-    for (const d of (v.docs || []).slice(0, 5)) out.push(row([[(d.kind === 'write' ? 'SAVED ' : 'READ  '), d.kind === 'write' ? C.green : C.dim], [d.name, C.text], [d.count > 1 ? '  x' + d.count : '', C.dim]]))
+    for (const d of (v.docs || []).slice(0, 5)) out.push(row([[(d.kind === 'write' ? 'saved ' : 'read  '), d.kind === 'write' ? C.green : C.dim], [d.name, C.text], [d.count > 1 ? '  x' + d.count : '', C.dim]]))
   }
   return out
 }

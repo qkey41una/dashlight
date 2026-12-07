@@ -53,24 +53,6 @@ function comet(img, p, d, color, tail, r) {
   }
 }
 
-// A ring that grows out of a point and fades as it goes: phase 0..1
-function ring(img, cx, cy, color, phase, maxR) {
-  const r = 3 + maxR * phase
-  const a = 0.6 * (1 - phase) * (1 - phase)
-  for (let i = 0; i < 36; i++) {
-    const t = (i / 36) * Math.PI * 2
-    blend(img, cx + Math.cos(t) * r, cy + Math.sin(t) * r, color, a)
-  }
-}
-
-// Bars that rise and fall out of step, like a level meter: something is being read or said right now
-function equalizer(img, x, y, color) {
-  for (let i = 0; i < 5; i++) {
-    const h = 3 + Math.round(9 * (0.5 + 0.5 * Math.sin(frameNow / 150 + i * 1.7)) * (0.55 + 0.45 * Math.sin(frameNow / 410 + i)))
-    roundRect(img, x + i * 5, y + 12 - h, 3, h, 1.5, { fill: color, fillAlpha: 0.9 })
-  }
-}
-
 // A bright arc that travels around the edge of a working card
 function edgeSweep(img, x, y, w, h, r, color) {
   const c = r * 0.55
@@ -243,7 +225,7 @@ function dotAt(img, cx, cy, color, active, now) {
 // brighter line). A boolean still works: true is 2.
 function link(img, pts, color, level, now) {
   if (level === 'row') {
-    // a line inside one text row: one rail, small comets, no rings, so nothing spills into the rows beside it
+    // a line inside one text row: one rail, small comets, so nothing spills into the rows beside it
     dashed(img, pts, color, 0.55, 3, 4)
     const pr = pathInfo(pts)
     for (let k = 0; k < 2; k++) comet(img, pr, (((now / 1000) * 60 + (k * pr.total) / 2) % pr.total + pr.total) % pr.total, color, 5, 2.2)
@@ -251,57 +233,23 @@ function link(img, pts, color, level, now) {
   }
   const lv = level === true ? 2 : level === false || level === undefined ? 0 : level
   const p = pathInfo(pts)
+  // One line in every state: the same path, the same dashes. What changes with use is how bright it is and what runs
+  // along it, never its shape, so the line at rest and the line at work are plainly the same thing.
+  if (lv === 2) for (let i = 1; i < pts.length; i++) strokeLine(img, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], color, 0.1, 6)
+  dashed(img, pts, color, lv === 2 ? 0.62 : lv === 1 ? 0.38 : 0.3, 4, 4)
   if (lv === 0) {
-    dashed(img, pts, color, 0.3, 4, 4)
     for (let k = 0; k < 2; k++) {
       const [x, y] = p.at(p.total * (0.35 + 0.3 * k))
       disc(img, x, y, 3, color, 0.5)
     }
     return
   }
+  const n = lv === 2 ? 2 : 1
+  const speed = lv === 2 ? 64 : 28
   const t = now / 1000
-  if (pts.length === 2 && p.total > 24) {
-    // A straight line in use is two rails: a request travelling one way and the answer coming back on the other,
-    // a node on each end, and a ring leaving each node in turn
-    const [[x0, y0], [x1, y1]] = pts
-    const nx = -(y1 - y0) / p.total
-    const ny = (x1 - x0) / p.total
-    const off = 5
-    const rail = (sign) => [[x0 + nx * off * sign, y0 + ny * off * sign], [x1 + nx * off * sign, y1 + ny * off * sign]]
-    const goes = rail(1)
-    const back = rail(-1)
-    dashed(img, goes, color, lv === 2 ? 0.5 : 0.32, 3, 5)
-    dashed(img, back, color, lv === 2 ? 0.5 : 0.32, 3, 5)
-    const pg = pathInfo(goes)
-    const pb = pathInfo([back[1], back[0]])
-    const n = lv === 2 ? 2 : 1
-    const speed = lv === 2 ? 64 : 26
-    for (let k = 0; k < n; k++) {
-      comet(img, pg, (((t * speed + (k * pg.total) / n) % pg.total) + pg.total) % pg.total, color, lv === 2 ? 9 : 5, lv === 2 ? 3 : 2.4)
-      if (lv === 2) comet(img, pb, (((t * speed * 0.8 + (k * pb.total) / n + pb.total / 3) % pb.total) + pb.total) % pb.total, color, 8, 2.6)
-    }
-    disc(img, x0, y0, 3.8, color, 0.95, 9, lv === 2 ? 0.4 : 0.2)
-    disc(img, x1, y1, 3.8, color, 0.95, 9, lv === 2 ? 0.4 : 0.2)
-    if (lv === 2) {
-      const ph = (t / 1.1) % 1
-      // small enough to stay in the card's padding and the gap, off the text of the cards it joins
-      ring(img, x0, y0, color, ph, 9)
-      ring(img, x1, y1, color, (ph + 0.5) % 1, 9)
-    }
-    return
-  }
-  dashed(img, pts, color, lv === 2 ? 0.62 : 0.38, 4, 4)
-  const n = lv === 2 ? 3 : 1
-  const speed = lv === 2 ? 70 : 28
   for (let k = 0; k < n; k++) {
     const d = (((t * speed + (k * p.total) / n) % p.total) + p.total) % p.total
-    comet(img, p, d, color, lv === 2 ? 7 : 4, lv === 2 ? 3.2 : 2.6)
-  }
-  if (lv === 2) {
-    const ph = (t / 1.1) % 1
-    ring(img, pts[0][0], pts[0][1], color, ph, 14)
-    const last = pts[pts.length - 1]
-    ring(img, last[0], last[1], color, (ph + 0.5) % 1, 14)
+    comet(img, p, d, color, lv === 2 ? 8 : 4, lv === 2 ? 3.2 : 2.6)
   }
 }
 
@@ -973,9 +921,9 @@ function header(img, view, w) {
   let rx = w - PAD - 2
   // each right-hand item is drawn only if it leaves a gap before the left group, so they never overlap it
   const roomFor = (t, gap) => rx - textWidth(t) - gap > x + 2 * CW
-  if (view.demo && roomFor('DEMO', 10)) {
-    rx -= textWidth('DEMO')
-    text(img, 'DEMO', rx, y, C.amber, 1, true)
+  if (view.demo && roomFor('demo', 10)) {
+    rx -= textWidth('demo')
+    text(img, 'demo', rx, y, C.amber, 1, true)
     rx -= 10
   }
   if (settings.features.cost && view.cost !== null && view.cost !== undefined && roomFor(money(view.cost), 12)) {
@@ -1131,7 +1079,7 @@ function agentCard(img, x, y, w, h, a, now) {
   if (!(a.chips && a.chips.length) && (lastCmd || lastFile)) {
     // whichever of the two came last
     const cmdLast = lastCmd && (!lastFile || (lastCmd.seq || 0) >= (lastFile.seq || 0))
-    const line = cmdLast ? '$ ' + lastCmd.command.split('\n')[0] : (lastFile.kind === 'write' ? 'SAVED ' : 'READ ') + lastFile.path
+    const line = cmdLast ? '$ ' + lastCmd.command.split('\n')[0] : (lastFile.kind === 'write' ? 'saved ' : 'read ') + lastFile.path
     text(img, fit(line, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 3 * CH, cmdLast && lastCmd.status === 'failed' ? C.red : C.dim)
   }
   if (a.chips && a.chips.length) {
@@ -1165,7 +1113,7 @@ function docsCard(img, x, y, w, h, view) {
   docs.slice(0, n).forEach((d, i) => {
     const yy = top + (i + 1) * CH
     disc(img, x + INSET_X + 3.2, yy + CH / 2, 3.2, docColor(d.type))
-    text(img, d.kind === 'write' ? 'SAVED' : 'READ', kindX, yy, d.kind === 'write' ? C.green : C.dim, 1, d.kind === 'write')
+    text(img, d.kind === 'write' ? 'saved' : 'read', kindX, yy, d.kind === 'write' ? C.green : C.dim, 1, d.kind === 'write')
     const count = d.count > 1 ? ' x' + d.count : ''
     const nameX = kindX + 7 * CW
     const room = x + w - INSET_X - nameX - count.length * CW
@@ -1262,7 +1210,7 @@ const whoColor = (who) => ({ advisor: C.purple, sonnet: C.blue, checker: C.blue,
 
 // Log lines drawn into the picture; only used for previews (the pane uses text for these)
 function previewLog(img, y, view) {
-  text(img, 'EVENTS', 0, y, C.dim)
+  text(img, 'events', 0, y, C.dim)
   view.log.slice(-6).forEach((l, i) => {
     const yy = y + (i + 1) * CH
     disc(img, 5, yy + CH / 2, 3.5, whoColor(l.who))
@@ -1355,7 +1303,6 @@ function wideGraph(img, view, now, cols, rows, y0) {
   const my = top + Math.round(H_ROWS3 / 2)
   link(img, [[PAD + advCols * CW, my], [mainCol * CW, my]], C.purple, advActive ? 2 : mainBusy(view) ? 1 : 0, now)
   text(img, 'consult', PAD + advCols * CW + 6, my - CH - 2, advActive ? C.purple : C.dim)
-  if (advActive) equalizer(img, PAD + advCols * CW + 6 + 8 * CW, my - CH - 1, C.purple)
 
   // a fixed number of slots, from the pane's width alone: an agent takes a slot, it never resizes the rest
   const n = mainWpx >= 640 ? 3 : 2
@@ -1429,7 +1376,6 @@ function stackGraph(img, view, now, cols, rows, y0) {
     y += advH
     link(img, [[lineX, y], [lineX, y + linkH]], C.purple, advActive ? 2 : mainBusy(view) ? 1 : 0, now)
     text(img, 'consult', lineX + 14, y + Math.round(linkH / 2 - CH / 2), advActive ? C.purple : C.dim)
-    if (advActive) equalizer(img, lineX + 14 + 8 * CW, y + Math.round(linkH / 2 - CH / 2) + 1, C.purple)
     y += linkH
   }
   const mainH = H_ROWS3

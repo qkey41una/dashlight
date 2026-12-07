@@ -8,7 +8,7 @@ Claude Code 的实时仪表盘，放在侧边面板里。它显示 claude-hud �
   <img src="docs/hero.png" alt="Ghostty 窗口里，dashlight 停靠在一段对话旁边：用量仪表、权限检查、顾问、子 agent 和读取的文件" width="900">
 </p>
 
-<sub>示意图：dashlight 停靠在 Ghostty 窗口里一段对话的旁边，由内置演示的渲染合成（保留了 DEMO 标记）。对话内容是编造的，这不是真实会话的截图。</sub>
+<sub>示意图：dashlight 停靠在 Ghostty 窗口里一段对话的旁边，由内置演示的渲染合成（保留了 demo 标记）。对话内容是编造的，这不是真实会话的截图。</sub>
 
 <p align="center">
   <img src="docs/demo.gif" alt="面板运行内置演示 34 秒" width="460">
@@ -49,7 +49,7 @@ claude --plugin-dir /path/to/dashlight
 |---|---|
 | `/deck` | 在输入框旁边或上方打开仪表盘 |
 | `/deck-full` | 占满整个窗口 |
-| `/deck-demo` | 播放 34 秒的脚本演示（标着 DEMO），不用真实会话就能看它动起来 |
+| `/deck-demo` | 播放 34 秒的脚本演示（标着 demo），不用真实会话就能看它动起来 |
 | `/deck-info` | 显示面板的宽度和绘制方式，用于判断它是太宽还是太窄 |
 
 面板每次打开时都会请求宽度（`pane_columns`，默认 64）。你手动拖过宽度的话，以你的为准；改了设置后，关掉 `/deck` 再重新打开才会生效。
