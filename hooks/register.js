@@ -24,6 +24,7 @@ import {
   onCompact,
   onSessionState,
   onShellPress,
+  onModeSet,
   refreshTranscript,
   primeUsage,
   replayHistory,
@@ -274,6 +275,17 @@ export function register(on, options) {
       } else {
         await onShellPress($, e.element)
       }
+    } catch (err) {
+      // display only
+    }
+    return result
+  })
+
+  // The permission mode, the moment it changes. Watched only, and passed on unchanged.
+  on('state.set', { plugin: 'engine', key: 'mode' }, async ($, e, next) => {
+    const result = await next(e)
+    try {
+      await onModeSet($, e.value)
     } catch (err) {
       // display only
     }

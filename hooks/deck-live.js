@@ -46,6 +46,7 @@ function freshState() {
     model: '',
     effort: '',
     mode: '',
+    modeLive: false,
     project: '',
     branch: '',
     dirty: false,
@@ -262,6 +263,15 @@ export async function setSession($, cwd, home) {
   }
   const parts = String(cwd).split('/').filter((p) => p !== '')
   state.project = parts.length > 0 ? parts[parts.length - 1] : ''
+}
+
+// The permission mode changed (shift+tab, a command, a plan accepted): the engine says so at once, so the mode on
+// the dashboard follows, and does not wait for the next read of the transcript
+export async function onModeSet($, value) {
+  if (typeof value !== 'string' || value === '' || value === state.mode) return
+  state.mode = value
+  state.modeLive = true // the engine's word is newer than anything the transcript says
+  await touch($)
 }
 
 export function setEnv(env) {
@@ -501,7 +511,7 @@ export async function refreshTranscript($) {
         mode = null
       }
     }
-    if (mode !== null && mode !== state.mode) state.mode = mode
+    if (mode !== null && mode !== state.mode && !state.modeLive) state.mode = mode
     // after a reload, take on the shells still running: launched, no end notice, output still being written
     if (!state.shellsSeeded) {
       state.shellsSeeded = true

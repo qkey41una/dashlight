@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -2557,4 +2557,19 @@ test('the box above the prompt also says what is configured and the permission m
   }
   // nothing known: no rows made up
   expect(compactRows(el('Box'), el('Text'), { ...v, env: null, mode: '' }).map(flatNode).join('\n')).not.toMatch(/hooks|mode on/)
+})
+
+test('the permission mode follows a change the engine reports, at once', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onModeSet($, 'plan')
+  expect(snapshot(NOW).mode).toBe('plan')
+  await onModeSet($, 'auto')
+  expect(snapshot(NOW).mode).toBe('auto')
+  await onModeSet($, 42) // not a mode: kept as it was
+  expect(snapshot(NOW).mode).toBe('auto')
+  // a transcript that has not caught up must not put the old mode back
+  const t = [J({ type: 'permission-mode', permissionMode: 'default' })].join('\n')
+  await refreshTranscript(shellFake({}, t))
+  expect(snapshot(NOW).mode).toBe('auto')
 })
