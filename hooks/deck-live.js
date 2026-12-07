@@ -250,6 +250,11 @@ function wallNow() {
 // where the session runs and the user's home, for reading paths back out of the transcript
 let sessionCwd = ''
 let sessionHome = ''
+// a path with the home folder written as ~
+export function homePath(path) {
+  const h = sessionHome.replace(/\/+$/, '')
+  return h !== '' && (path === h || path.startsWith(h + '/')) ? '~' + path.slice(h.length) : path
+}
 
 export async function setSession($, cwd, home) {
   sessionCwd = String(cwd || '')
@@ -1292,7 +1297,8 @@ export async function refreshAgents($) {
     for (const info of list) {
       if (!state.agents.some((x) => x.id === info.id) && !state.evicted.has(info.id) && info.status === 'running' && info.kind === 'local_agent') {
         const kind = kindOf(info.model || '', info.type || '')
-        state.agents.push({ id: info.id, kind, label: prettyModel(info.model || '') || clean(info.type || 'agent', 12), role: roleOf(kind, info.type || 'agent'), status: 'running', task: clean(info.description || info.name || info.type || 'agent', 60), detail: 'running', chips: [], steps: 0, tokens: 0, startedAt: Number.isFinite(info.startTime) ? info.startTime : now, adopted: true })
+        // named for what it is (code-review), as claude-hud does
+        state.agents.push({ id: info.id, kind, label: clean(info.type || info.name || 'agent', 14), role: prettyModel(info.model || ''), status: 'running', task: clean(info.description || info.name || info.type || 'agent', 60), detail: 'running', chips: [], steps: 0, tokens: 0, startedAt: Number.isFinite(info.startTime) ? info.startTime : now, adopted: true })
         trimAgents()
       }
     }
@@ -1312,6 +1318,8 @@ export async function refreshAgents($) {
       const a = state.agents.find((x) => x.id === info.id)
       if (!a) continue
       if (a.adopted && a.status === 'running' && Number.isFinite(info.tokenCount)) a.tokens = info.tokenCount
+      // what it is doing now: the engine's latest progress line for it, as claude-hud shows it
+      if (a.adopted && a.status === 'running' && typeof info.label === 'string' && info.label.trim() !== '') a.detail = clean(info.label.replace(/\s+/g, ' '), 80)
       a.cost = info.cost && Number.isFinite(info.cost.usd) ? info.cost.usd : null
       a.ctxPct = Number.isFinite(info.tokenCount) && info.contextWindowSize > 0 ? Math.min(100, Math.round((info.tokenCount / info.contextWindowSize) * 100)) : null
     }
@@ -1489,7 +1497,7 @@ export function viewOf(st, now) {
     tools: { counts, running: Array.from(st.tools.running.values()).sort((a, b) => a.at - b.at) },
     todos: st.todos,
     // the files card: the markdown files (named by what they are) and every other file, newest first
-    docs: [...st.docs, ...[...st.fileLog.values()].filter((f) => !/\.md$/i.test(f.path)).map((f) => ({ path: f.path, name: f.path.split('/').filter((s) => s !== '').slice(-2).join('/'), type: 'file', kind: f.kind, count: f.count, at: f.at }))].sort((a, b) => b.at - a.at).slice(0, MAX_DOCS),
+    docs: [...st.docs, ...[...st.fileLog.values()].filter((f) => !/\.md$/i.test(f.path)).map((f) => ({ path: f.path, name: f.path.split('/').filter((s) => s !== '').slice(-2).join('/'), type: 'file', kind: f.kind, count: f.count, at: f.at }))].sort((a, b) => b.at - a.at).slice(0, MAX_DOCS).map((d) => ({ ...d, shown: homePath(d.path) })),
     docsTotals: { read: st.docsTotals.read + st.fileTotals.read, write: st.docsTotals.write + st.fileTotals.write },
     main,
     advisor: st.advisor,
@@ -1532,9 +1540,9 @@ function stopTimer() {
 }
 
 function frameSource(v, now, cols, avail) {
-  const { img, rows } = drawDeckImage(v, now, cols, avail)
+  const { img, rows, agentsShown } = drawDeckImage(v, now, cols, avail)
   const png = encodePng(img.data, img.w, img.h)
-  return { source: { png: toBase64(png) }, rows, columns: Math.round(img.w / CW) }
+  return { source: { png: toBase64(png) }, rows, columns: Math.round(img.w / CW), agentsShown }
 }
 
 function startTimer($) {
@@ -1723,7 +1731,7 @@ function clock(at) {
   return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
 }
 
-export function listsTree(Box, Text, Button, v) {
+export function listsTree(Box, Text, Button, v, Link) {
   const C = COLORS
   const out = []
   const header = (key, open, parts) => Button({ plain: true, key: 'dashlight-list:' + key, onPress: noop, children: [Text({ color: hex(C.dim), children: [open ? '\u25be ' : '\u25b8 '] }), ...parts] })
@@ -1805,12 +1813,33 @@ export function listsTree(Box, Text, Button, v) {
             ],
           }),
         )
-        if (it.open) out.push(Text({ key: 'file-' + it.key, color: hex(C.dim), children: ['      ' + it.path + '  \u00b7  last ' + clock(it.at) + ' \u00b7 ' + it.count + (it.count === 1 ? ' time' : ' times')] }))
+        if (it.open) {
+          const tail = '  \u00b7  last ' + clock(it.at) + ' \u00b7 ' + it.count + (it.count === 1 ? ' time' : ' times')
+          // the path opens its folder on Cmd+click, where the terminal supports links
+          out.push(Text({ key: 'file-' + it.key, color: hex(C.dim), children: Link ? ['      ', Link({ href: folderHref(it.path), label: homePath(it.path) }), tail] : ['      ' + it.path + tail] }))
+        }
       }
       if (fl.more > 0) out.push(Text({ key: 'file-more', color: hex(C.dim), children: ['  +' + fl.more + ' earlier'] }))
     }
   }
   return out
+}
+
+// The latest few files as plain lines whose path is a link to its folder (a terminal opens it on Cmd+click): a picture
+// cannot be pressed, so the files card has these under it
+// file:// address of a folder, each segment encoded (a # or ? in a folder name must not end the path)
+function folderHref(path) {
+  const dir = path.replace(/\/[^/]*$/, '') || '/'
+  return 'file://' + dir.split('/').map(encodeURIComponent).join('/')
+}
+
+export function fileLinkRows(Box, Text, Link, v, n) {
+  if (!settings.features.docs || !v.fileLog || !Link) return []
+  const C = COLORS
+  return v.fileLog.items.slice(0, n).map((it) => {
+    const w = it.kind === 'write'
+    return Box({ key: 'fl-' + it.key, flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(w ? C.green : C.dim), children: [w ? 'SAVED' : 'READ '] }), Text({ wrap: 'truncate-start', children: [Link({ href: folderHref(it.path), label: homePath(it.path) })] })] })
+  })
 }
 
 // A press on one of the shell lines, or on the scripts and files lists
@@ -1843,6 +1872,18 @@ export function modeLine(mode) {
   return row || null
 }
 
+// One line per agent, like claude-hud's: a dot, its name, and what it is doing now (what it did, once it has ended)
+export function agentRows(Box, Text, agents) {
+  const C = COLORS
+  return agents.map((a) => {
+    const run = a.status === 'running'
+    const color = run ? C.orange : a.status === 'done' ? C.green : a.status === 'failed' ? C.red : C.dim
+    const name = a.role && a.role !== a.label ? a.label + ' ' + a.role : a.label
+    const text = (run ? a.detail || a.task : a.status + ' \u00b7 ' + a.task) || ''
+    return Box({ key: 'cm-' + a.id, flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(color), children: [run ? '\u25cf' : '\u25cb'] }), Text({ bold: true, children: [name] }), Text({ wrap: 'truncate-end', color: hex(run ? C.text : C.dim), children: [text] })] })
+  })
+}
+
 export function compactRows(Box, Text, v, cols) {
   const C = COLORS
   const out = []
@@ -1864,17 +1905,13 @@ export function compactRows(Box, Text, v, cols) {
   out.push(row('cm-main', live ? '\u25cf' : '\u25cb', live ? C.orange : C.dim, 'main', v.main.task || '', live ? C.text : C.dim))
   // running first, then the finished ones newest first (the cards are kept oldest first)
   const agents = (v.agents || []).slice().reverse().sort((a, b) => (b.status === 'running') - (a.status === 'running'))
-  for (const a of agents.slice(0, 4)) {
-    const run = a.status === 'running'
-    const color = run ? C.orange : a.status === 'done' ? C.green : a.status === 'failed' ? C.red : C.dim
-    out.push(row('cm-' + a.id, run ? '\u25cf' : '\u25cb', color, a.role && a.role !== a.label ? a.label + ' ' + a.role : a.label, (run ? a.detail || a.task : a.status + ' \u00b7 ' + a.task) || '', run ? C.text : C.dim))
-  }
+  out.push(...agentRows(Box, Text, agents.slice(0, 4)))
   if (settings.features.todos && v.todos && v.todos.total > 0) out.push(row('cm-todo', '\u25b8', C.orange, 'todo', (v.todos.current || '') + '  (' + v.todos.done + '/' + v.todos.total + ')', C.text))
   return out
 }
 
 export async function paneTree($, e) {
-  const { Box, Text, Image, Button } = $.ui.resolve(e)
+  const { Box, Text, Image, Button, Link } = $.ui.resolve(e)
   // Two columns narrower than the pane body, so the right edge is never clipped
   const cols = Math.max(40, Math.min(200, e.props.bodyColumns - 2))
   const bodyRows = Math.max(6, e.props.scroll.bodyRows)
@@ -1898,7 +1935,7 @@ export async function paneTree($, e) {
     // the band's line moves into the box while the box is open, as claude-hud keeps everything in one place
     const band = settings.features.band ? [Box({ key: 'in-band', flexDirection: 'row', children: fitPieces(bandPieces({ ...v, mode: '' }), cols).map(([t, color, bold], i) => Text({ key: 'ib' + i, color: hex(color), bold: bold === true, children: [t] })) })] : []
     // when the box is short the clickable rows are kept, and the plain ones above them give way
-    const clickable = [...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)].slice(0, bodyRows)
+    const clickable = [...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v, Link)].slice(0, bodyRows)
     const plain = [...titleRow(Box, Text, v), ...band, ...compactRows(Box, Text, v, cols)].slice(0, Math.max(1, bodyRows - clickable.length))
     return Box({ flexDirection: 'column', children: [...plain, ...clickable] })
   }
@@ -1907,7 +1944,7 @@ export async function paneTree($, e) {
     // No picture: plain text rows, redrawn whenever something changes
     if (needsAnimation(v, now)) startTimer($)
     const rows = textRows({ Box, Text }, v, now)
-    const shellLines = [...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)]
+    const shellLines = [...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v, Link)]
     const room = Math.max(0, Math.min(8, bodyRows - rows.length - shellLines.length - 2))
     const lines = settings.features.log && room > 0 ? v.log.slice(-room) : []
     return Box({ flexDirection: 'column', children: [...rows, ...shellLines, ...logLines(Box, Text, lines)] })
@@ -1920,19 +1957,30 @@ export async function paneTree($, e) {
   // A short pane's picture is only the header, the gauges and the cast: what it has no room for goes under it as a
   // digest, whose rows come out of the picture's height, so the whole still fits the pane
   const digest = availBase < STRIP_ROWS ? digestRows({ Box, Text }, v) : []
-  const avail = Math.max(5, Math.min(250, availBase - digest.length))
-  const frame = frameSource(v, now, cols, avail)
+  // the lines under the picture come out of its height, so the whole still fits the pane: the file links are known
+  // now, the agents the picture had no card for only once it is drawn (a second drawing, one row shorter each)
+  const fileLines = fileLinkRows(Box, Text, Link, v, 3)
+  const runningNoCard = (shown) => (settings.features.agents ? (v.agents || []).filter((a) => a.status === 'running' && !shown.includes(a.id)).slice(0, 3) : [])
+  let avail = Math.max(5, Math.min(250, availBase - digest.length - fileLines.length))
+  let frame = frameSource(v, now, cols, avail)
+  const hiddenFirst = runningNoCard(frame.agentsShown)
+  if (hiddenFirst.length > 0) {
+    avail = Math.max(5, avail - hiddenFirst.length)
+    frame = frameSource(v, now, cols, avail)
+  }
   const rasterRows = Math.max(1, frame.rows)
   view = { cols, rasterRows, avail }
   lastLayout.pictureColumns = frame.columns
   lastLayout.pictureRows = rasterRows
   if (needsAnimation(v, now)) startTimer($)
 
-  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - 2)) : 0
+  // an agent the picture had no card for is written under it, so a running one is never out of sight
+  const agentLines = agentRows(Box, Text, runningNoCard(frame.agentsShown))
+  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - agentLines.length - fileLines.length - 2)) : 0
   const lines = room > 0 ? v.log.slice(-room) : []
   return Box({
     flexDirection: 'column',
-    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...digest, ...shellLines, ...logLines(Box, Text, lines)],
+    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...digest, ...agentLines, ...fileLines, ...shellLines, ...logLines(Box, Text, lines)],
   })
 }
 

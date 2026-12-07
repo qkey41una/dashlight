@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, fileLinkRows, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -2601,4 +2601,40 @@ test('each permission mode is written as Claude Code writes it: manual and plan 
   const el = (type: string) => (props: any) => ({ type, props, children: props.children })
   const flat = (n: any): string => (Array.isArray(n) ? n.map(flat).join('') : n && typeof n === 'object' ? flat(n.children) : String(n ?? ''))
   expect(compactRows(el('Box'), el('Text'), { ...snapshot(NOW), mode: 'default' }).map(flat).join('\n')).toContain('\u23f8 manual mode on')
+})
+
+test('a running agent the picture has no card for is written under it, with what it is doing now; its progress line follows the engine', async () => {
+  resetDeck()
+  let list: any[] = [{ id: 'f1', kind: 'local_agent', status: 'running', type: 'code-review', description: 'review the diff', label: 'Reading Read tool output for hooks diff', model: 'claude-sonnet-5-5', startTime: 500, tokenCount: 10 }]
+  const $ = fake$({ agent: { list: async () => list } })
+  await refreshAgents($)
+  expect(snapshot(NOW).agents[0].detail).toBe('Reading Read tool output for hooks diff')
+  const text = agentRows(el('Box'), el('Text'), snapshot(NOW).agents).map(flatNode).join('\n')
+  expect(text).toContain('Reading Read tool output for hooks diff')
+  expect(text).toContain('code-review')
+})
+
+test('the files card writes the whole path with the home folder as ~, and the pane has a link to the folder of the latest files', async () => {
+  resetDeck()
+  setSession(fake$(), '/h/proj', '/h')
+  await onFile(fake$(), '/h/proj/src/a.ts', 'write')
+  await onDoc(fake$(), '/h/proj/CLAUDE.md', 'read')
+  const v = snapshot(NOW)
+  expect(v.docs.map((d: any) => d.shown)).toEqual(expect.arrayContaining(['~/proj/src/a.ts', '~/proj/CLAUDE.md']))
+  const link = (p: any) => ({ type: 'Link', props: p, children: p.label })
+  const rows = fileLinkRows(el('Box'), el('Text'), link, v, 3).map(flatNode).join('\n')
+  expect(rows).toContain('~/proj/src/a.ts')
+  const hrefs: string[] = []
+  fileLinkRows(el('Box'), el('Text'), (p: any) => (hrefs.push(p.href), link(p)), v, 3)
+  expect(hrefs).toContain('file:///h/proj/src')
+  expect(fileLinkRows(el('Box'), el('Text'), undefined, v, 3)).toEqual([]) // no Link element: nothing made up
+})
+
+test('a folder link encodes each segment, so a # or a space in a folder name does not end the path', async () => {
+  resetDeck()
+  setSession(fake$(), '/h/proj', '/h')
+  await onFile(fake$(), '/h/proj#2/my notes/a.ts', 'read')
+  const hrefs: string[] = []
+  fileLinkRows(el('Box'), el('Text'), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.label }), snapshot(NOW), 3)
+  expect(hrefs).toEqual(['file:///h/proj%232/my%20notes'])
 })

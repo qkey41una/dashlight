@@ -5,7 +5,7 @@
 //
 // The picture is a stack of blocks. Optional blocks drop out, lowest priority first, when the
 // pane is short, so the essentials (model, context, limits, main card) always stay.
-import { CW, CH, createImage, mixColor, blend, roundRect, disc, pathInfo, dashed, bar, text, textWidth, fit, pill, spinner, strokeLine } from './px.js'
+import { CW, CH, createImage, mixColor, blend, roundRect, disc, pathInfo, dashed, bar, text, textWidth, fit, fitStart, pill, spinner, strokeLine } from './px.js'
 import { glyph } from './deck-font.js'
 import { COLORS, settings } from './settings.js'
 
@@ -1032,7 +1032,9 @@ function docsCard(img, x, y, w, h, view) {
     text(img, d.kind === 'write' ? 'SAVED' : 'READ', kindX, yy, d.kind === 'write' ? C.green : C.dim, 1, d.kind === 'write')
     const count = d.count > 1 ? ' x' + d.count : ''
     const nameX = kindX + 7 * CW
-    text(img, fit(d.name, x + w - INSET_X - nameX - count.length * CW), nameX, yy, C.text)
+    const room = x + w - INSET_X - nameX - count.length * CW
+    // the whole path when the view has it (home as ~), its end kept when it does not fit
+    text(img, d.shown ? fitStart(d.shown, room) : fit(d.name, room), nameX, yy, C.text)
     if (count) text(img, count, x + w - INSET_X - count.length * CW, yy, C.dim)
   })
 }
@@ -1089,7 +1091,11 @@ function crop(img, rows) {
 
 // ------------------------------------------------------------------ layouts
 
+// The ids of the agents the last picture drew a card or a line for: the pane writes the others as text under it
+let shownAgents = []
+
 export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
+  shownAgents = []
   const cols = Math.min(MAX_COLS, Math.max(30, colsIn))
   const rows = Math.min(MAX_ROWS, Math.max(6, rowsIn))
   const W = cols * CW
@@ -1106,7 +1112,7 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   if (strip) {
     // never more rows than the pane has: the picture is cropped to them, and the count must say so
     const used = Math.min(rows, stripLines(img, view, now, cols, rows, y))
-    return { img: crop(img, used), rows: used }
+    return { img: crop(img, used), rows: used, agentsShown: shownAgents }
   }
 
   // A big banner only when there is plenty of height to spare
@@ -1134,7 +1140,7 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   const usedAll = used
   const total = opts && opts.log ? Math.min(rows, usedAll + 8) : usedAll
   if (opts && opts.log) previewLog(img, usedAll * CH + 4, view)
-  return { img: crop(img, total), rows: total }
+  return { img: crop(img, total), rows: total, agentsShown: shownAgents }
 }
 
 // wide: advisor and docs on the left, main and the agents on the right
@@ -1156,6 +1162,7 @@ function wideGraph(img, view, now, cols, rows, y0) {
   // a fixed number of slots, from the pane's width alone: an agent takes a slot, it never resizes the rest
   const n = mainWpx >= 640 ? 3 : 2
   const shown = pickAgents(view.agents, n)
+  shownAgents = shown.map((a) => a.id)
   const gap = 12
   const cw = Math.floor((mainWpx - gap * (n - 1)) / n)
   const subTop = top + H_ROWS3 + 3 * CH
@@ -1236,6 +1243,7 @@ function stackGraph(img, view, now, cols, rows, y0) {
     const subH = H_AGENT
     const slots = Math.min(rows >= 56 ? 2 : 1, Math.max(0, Math.floor((spaceRows - y) / (subH + linkH))))
     const shown = pickAgents(view.agents, slots)
+    shownAgents = shown.map((a) => a.id)
     for (let i = 0; i < slots; i++) {
       const a = shown[i]
       if (a) {
@@ -1288,7 +1296,9 @@ function stripLines(img, view, now, cols, rows, y0) {
   ]
   if (settings.features.advisor) lines.push({ color: C.purple, name: view.advisor.label, role: 'advisor', status: view.advisor.status, detail: view.advisor.consults + ' consults', active: view.advisor.status === 'consulting' })
   const room = Math.max(1, rows - y)
-  for (const a of settings.features.agents ? pickAgents(view.agents, Math.max(0, room - lines.length)) : []) lines.push({ color: accentOf(a.kind), name: a.label, role: a.role, status: a.status, detail: a.detail || a.task, active: a.status === 'running' })
+  const stripPick = settings.features.agents ? pickAgents(view.agents, Math.max(0, room - lines.length)) : []
+  shownAgents = stripPick.map((a) => a.id)
+  for (const a of stripPick) lines.push({ color: accentOf(a.kind), name: a.label, role: a.role, status: a.status, detail: a.detail || a.task, active: a.status === 'running' })
   const max = Math.max(1, Math.min(lines.length, room))
   lines.slice(0, max).forEach((l, i) => {
     const yy = (y + i) * CH
