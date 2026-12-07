@@ -1441,12 +1441,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '6fab738b:640x946',
+  'dark-64x44-run': '4edb919d:640x946',
   'dark-64x44-end': 'b191dd48:640x946',
-  'light-64x40-run': '1840feeb:640x880',
-  'dark-50x26-narrow': '69749e6e:500x572',
+  'light-64x40-run': 'a46a5d95:640x880',
+  'dark-50x26-narrow': '418f1d7f:500x572',
   'dark-64x40-empty': 'efd2e17c:640x880',
-  'solid-64x30-run': 'd834d410:640x660',
+  'solid-64x30-run': '972825b0:640x660',
   // GOLDEN-END
 }
 
@@ -2637,4 +2637,26 @@ test('a folder link encodes each segment, so a # or a space in a folder name doe
   const hrefs: string[] = []
   fileLinkRows(el('Box'), el('Text'), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.label }), snapshot(NOW), 3)
   expect(hrefs).toEqual(['file:///h/proj%232/my%20notes'])
+})
+
+test('while an agent runs, the main card shows the hand-over on its effort row, and nothing moves when none runs', () => {
+  const v = demoState(20)
+  const none = { ...v, agents: [] }
+  const running = { ...v, agents: [{ id: 'cr', kind: 'checker', label: 'code-review', role: 'Sonnet 5.5', status: 'running', task: 'review the diff', detail: 'Reading a file', chips: [], steps: 1, tokens: 1 }] }
+  const a = drawDeckImage(none, 20000, 64, 36, {})
+  const b = drawDeckImage(running, 20000, 64, 36, {})
+  expect(b.rows).toBe(a.rows) // the same height with or without
+  expect(b.agentsShown).toContain('cr')
+  // the dots travel: the picture changes from one moment to the next
+  const later = drawDeckImage(running, 20400, 64, 36, {})
+  expect(later.img.data.some((x: number, i: number) => x !== b.img.data[i])).toBe(true)
+})
+
+test('the main card names the newest running agent, which counts as shown even when no card is drawn for it', () => {
+  const v = demoState(20)
+  const mk = (id: string) => ({ id, kind: 'checker', label: id, role: '', status: 'running', task: 't', detail: '', chips: [], steps: 1, tokens: 1 })
+  const many = { ...v, agents: [mk('a1'), mk('a2'), mk('a3')] }
+  const out = drawDeckImage(many, 20000, 64, 26, {})
+  expect(out.agentsShown).toContain('a3') // newest, named on the main card's row
+  expect(new Set(out.agentsShown).size).toBe(out.agentsShown.length) // once each
 })

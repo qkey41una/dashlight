@@ -921,6 +921,29 @@ function mainCard(img, x, y, w, h, view, now) {
   const lvl = effortLevel(view.effort)
   // five capsules, centred on the text row
   for (let i = 0; i < 5; i++) roundRect(img, x + TEXT_X + 8 * CW + i * 18, r3 + (CH - 8) / 2, 14, 8, 4, { fill: i < lvl ? C.orange : C.track })
+  delegation(img, x + TEXT_X + 8 * CW + 5 * 18 + 24, x + w - INSET_X, r3, view, now)
+}
+
+// While the main session has handed work to another agent, the right of its effort row shows the hand-over: dots
+// travelling from the card to the agent's name and what it is doing. It is drawn in a row the card already has, so no
+// layout moves when an agent starts or ends; nothing is drawn when none is running.
+function delegation(img, x0, x1, row, view, now) {
+  if (!settings.features.agents) return
+  // the newest running one, as the cards pick them
+  const a = [...(view.agents || [])].reverse().find((g) => g.status === 'running')
+  if (!a || x1 - x0 < 22 * CW) return
+  const accent = accentOf(a.kind)
+  const mid = row + CH / 2
+  const lineW = 5 * CW
+  link(img, [[x0, mid], [x0 + lineW, mid]], accent, true, now)
+  const nameX = x0 + lineW + 12
+  const name = fit(a.label, x1 - nameX)
+  text(img, SPIN[Math.floor(now / 140) % 4], nameX, row, accent)
+  text(img, name, nameX + 2 * CW, row, accent, 1, true)
+  const dx = nameX + 2 * CW + textWidth(name) + CW
+  const doing = a.detail || a.task || ''
+  if (doing !== '' && x1 - dx > 6 * CW) text(img, fit(doing, x1 - dx), dx, row, C.soft)
+  if (!shownAgents.includes(a.id)) shownAgents.push(a.id)
 }
 
 // Folded to a few rows while idle; opens to show the three moments while it is consulting
@@ -1162,7 +1185,7 @@ function wideGraph(img, view, now, cols, rows, y0) {
   // a fixed number of slots, from the pane's width alone: an agent takes a slot, it never resizes the rest
   const n = mainWpx >= 640 ? 3 : 2
   const shown = pickAgents(view.agents, n)
-  shownAgents = shown.map((a) => a.id)
+  shownAgents = [...new Set([...shownAgents, ...shown.map((a) => a.id)])] // the main card may have named one already
   const gap = 12
   const cw = Math.floor((mainWpx - gap * (n - 1)) / n)
   const subTop = top + H_ROWS3 + 3 * CH
@@ -1243,7 +1266,7 @@ function stackGraph(img, view, now, cols, rows, y0) {
     const subH = H_AGENT
     const slots = Math.min(rows >= 56 ? 2 : 1, Math.max(0, Math.floor((spaceRows - y) / (subH + linkH))))
     const shown = pickAgents(view.agents, slots)
-    shownAgents = shown.map((a) => a.id)
+    shownAgents = [...new Set([...shownAgents, ...shown.map((a) => a.id)])]
     for (let i = 0; i < slots; i++) {
       const a = shown[i]
       if (a) {
