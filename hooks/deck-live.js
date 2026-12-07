@@ -65,6 +65,7 @@ function freshState() {
     changes: { added: 0, removed: 0, files: new Map() },
     attention: null,
     git: null,
+    gitChanges: null,
     breakdown: null,
     breakdownAt: 0,
     shells: new Map(),
@@ -296,6 +297,7 @@ export async function refreshGit($, cwd) {
       state.branch = ''
       state.dirty = false
       state.git = null
+      state.gitChanges = null
     } else {
       let name = String(branch.stdout).trim()
       if (name === '') {
@@ -322,11 +324,14 @@ export async function refreshGit($, cwd) {
         // no upstream: nothing to say
       }
       state.git = { files: porcelain.length, ahead, behind }
+      // (skipped while the tool edits are what the card shows: git is asked only when it would be read)
+      state.gitChanges = state.changes.files.size === 0 && settings.features.files ? await readNumstat($, cwd, porcelain) : null
     }
   } catch (err) {
     state.branch = ''
     state.dirty = false
     state.git = null
+    state.gitChanges = null
   }
   try {
     await touch($)
@@ -334,6 +339,51 @@ export async function refreshGit($, cwd) {
     // display only
   }
 }
+
+// What the working tree has changed, from git itself: lines added and removed per file, and the new files with no lines to
+// count. The tool results only tell of what Edit and Write did, and miss a change made by a command (sed, a script, a
+// formatter) or before this mod was loaded; git has all of it. Not asked for while a tool's own edits are what is shown.
+function unquoteGit(p) {
+  if (!p.startsWith('"') || !p.endsWith('"')) return p
+  // C-style quoting: \n, \", \\ and octal bytes (a name with non-ASCII letters), the bytes read back as UTF-8
+  const bytes = []
+  const body = p.slice(1, -1)
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== '\\') {
+      for (const b of new TextEncoder().encode(body[i])) bytes.push(b)
+      continue
+    }
+    const oct = /^[0-7]{3}/.exec(body.slice(i + 1))
+    if (oct) {
+      bytes.push(parseInt(oct[0], 8))
+      i += 3
+    } else {
+      const c = body[i + 1]
+      bytes.push(({ n: 10, t: 9, '"': 34, '\\': 92 })[c] ?? c.charCodeAt(0))
+      i += 1
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes))
+}
+
+async function readNumstat($, cwd, porcelain) {
+  try {
+    // no renames and no quoting of names: one line per file, the path as it is
+    const ns = await $.process.run(['git', '--no-optional-locks', '-c', 'core.quotePath=false', 'diff', '--numstat', '--no-renames', 'HEAD'], { cwd, timeoutMs: 4000 })
+    const files = []
+    if (ns.exitCode === 0) {
+      for (const line of String(ns.stdout).split('\n')) {
+        const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line)
+        if (m) files.push({ path: unquoteGit(m[3]), added: m[1] === '-' ? 0 : Number(m[1]), removed: m[2] === '-' ? 0 : Number(m[2]) })
+      }
+    }
+    for (const l of porcelain) if (l.startsWith('?? ')) files.push({ path: unquoteGit(l.slice(3)), added: 0, removed: 0 })
+    return { added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0), files }
+  } catch (err) {
+    return null
+  }
+}
+
 
 // The session's name, as Claude Code keeps it in the transcript: a name set with /rename or --name
 // ("custom-title") beats the title it generated ("ai-title"). Newest entry of each kind wins.
@@ -1343,6 +1393,8 @@ export async function refreshAgents($) {
 
 // The files Claude changed, in the order it first touched them, the newest three: the order never reshuffles
 function filesView(st) {
+  // git's own order (by path), so the rows keep their places as the numbers change
+  if (usingGit(st)) return st.gitChanges.files.slice(0, 3).map((f) => ({ path: f.path, added: f.added, removed: f.removed }))
   return [...st.changes.files.entries()].slice(-3).map(([path, f]) => ({ path, added: f.added, removed: f.removed }))
 }
 
@@ -1395,9 +1447,16 @@ export async function onAppend($, e) {
 // ---------------------------------------------------------------- the view
 
 // The session's code changes so far: lines added and removed, and how many files
+// Whether the changes are what git says (no tool edit was reported this session) rather than what the tools did
+function usingGit(st) {
+  return st.changes.files.size === 0 && st.gitChanges !== null && st.gitChanges.files.length > 0
+}
+
 function changesView(st) {
   const c = st.changes
-  return c.added + c.removed > 0 ? { added: c.added, removed: c.removed, files: c.files.size } : null
+  if (!usingGit(st)) return c.added + c.removed > 0 ? { added: c.added, removed: c.removed, files: c.files.size } : null
+  const g = st.gitChanges
+  return { added: g.added, removed: g.removed, files: g.files.length, fromGit: true }
 }
 
 // The last permission checks as cells, with a count of each kind
@@ -1918,7 +1977,7 @@ export function activityBox(Box, Text, Button, Link, v, cols, shown = ACTIVITY_S
 // picture cannot be pressed, and a button laid over it shows as a block, so they are text. The open one is filled.
 export function openersRow(Box, Text, Button, v) {
   const C = COLORS
-  const seg = (key, label, count, on) => Button({ key: 'dashlight-list:seg:' + key, plain: true, onPress: noop, children: [Text({ bold: on, inverse: on, color: on ? undefined : hex(C.dim), children: [' ' + label + ' ' + count + ' '] })] })
+  const seg = (key, label, count, on) => Button({ key: 'dashlight-list:seg:' + key, plain: true, onPress: noop, children: [Text({ bold: on, inverse: on, color: on ? undefined : hex(C.soft), children: [' ' + label + ' ' + count + ' '] })] })
   const kids = []
   if (settings.features.docs && v.fileLog) kids.push(seg('files', 'Files', v.fileLog.total, v.activityOpen === 'files'))
   if (settings.features.shells && v.cmdLog) kids.push(seg('scripts', 'Scripts', v.cmdLog.total, v.activityOpen === 'scripts'))

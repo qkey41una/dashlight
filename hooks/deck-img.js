@@ -33,6 +33,8 @@ const DOT_R = 4.5
 export const H_ROWS3 = 3 * CH + 2 * INSET_Y // a card of three text rows: 90
 // the least a docs card can be: its title row and one entry, with the inset above and below
 const DOCS_MIN = 2 * CH + 2 * INSET_Y
+// where the value of a labelled row starts, for every row of the HUD (turn, changes, git): one column, so they line up
+const LABEL_COL = 8 * CW
 export const H_AGENT = 3 * CH + (CH - 4) + 2 * INSET_Y // three rows and a row of chips: 108
 
 // ------------------------------------------------------------------ small pieces
@@ -192,6 +194,12 @@ function meterRow(img, x, y, w, m) {
 function emptySlot(img, x, y, w, h, label) {
   // a card at rest, as every other card is: its edge and its fill are there with nothing in it, so the box does not come and go
   roundRect(img, x, y, w, h, R_CARD, { fill: C.panel, fillAlpha: settings.panelAlpha, stroke: C.line, strokeAlpha: 0.4 })
+  if (h >= 2 * CH + 2 * INSET_Y) {
+    // a tall slot reads like the cards around it: its words start at the same inset, on the first row, with a second line
+    text(img, fit(label, w - 2 * INSET_X), x + INSET_X, y + INSET_Y, C.soft, 1, true)
+    text(img, fit('what main hands off shows up here', w - 2 * INSET_X), x + INSET_X, y + INSET_Y + CH, C.dim)
+    return
+  }
   text(img, fit(label, w - 2 * INSET_X), x + INSET_X, y + Math.floor((h - CH) / 2), C.dim)
 }
 
@@ -604,12 +612,12 @@ function hudRows(view, now, dense) {
       draw(img, x, y, w) {
         if (!view.receipt) {
           text(img, 'turn', x, y, C.dim)
-          text(img, 'waiting for a task', x + 5 * CW, y, C.dim)
+          text(img, 'waiting for a task', x + LABEL_COL, y, C.dim)
           return
         }
         const pieces = turnPieces(view.receipt, view.changes)
         text(img, view.receipt.live ? 'turn' : 'last', x, y, C.dim)
-        let cx = x + 5 * CW
+        let cx = x + LABEL_COL
         for (const [t, color, bold] of pieces.main) {
           if (cx + textWidth(t) > x + w) break
           text(img, t, cx, y, color, 1, bold)
@@ -640,7 +648,7 @@ function hudRows(view, now, dense) {
         draw(img, x, y, w) {
           text(img, 'changes', x, y, C.dim)
           const c = view.changes
-          const bx = x + 8 * CW
+          const bx = x + LABEL_COL
           if (!c) {
             text(img, 'no edits yet', bx, y, C.dim)
             return
@@ -684,7 +692,10 @@ function hudRows(view, now, dense) {
           }
           if (settings.features.git) {
             if (view.branch) {
-              put('git:' + view.branch + (view.dirty ? '*' : ''), C.text, true)
+              // the same label column as the rows above it
+              put('git', C.dim)
+              cx = x + LABEL_COL
+              put(view.branch + (view.dirty ? '*' : ''), C.text, true)
               const g = view.git
               if (g) {
                 if (g.files) put(' ' + g.files + (g.files === 1 ? ' file' : ' files'), C.soft)

@@ -1444,12 +1444,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '9f106f91:640x968',
-  'dark-64x44-end': 'b971ca57:640x968',
-  'light-64x40-run': '5676ae0f:640x880',
-  'dark-50x26-narrow': '410e9009:500x572',
-  'dark-64x40-empty': '89dc3918:640x880',
-  'solid-64x30-run': '61c0af2f:640x660',
+  'dark-64x44-run': '2b2b9211:640x968',
+  'dark-64x44-end': '9f462207:640x968',
+  'light-64x40-run': '0358701d:640x880',
+  'dark-50x26-narrow': 'a63cbf99:500x572',
+  'dark-64x40-empty': '94791d2a:640x880',
+  'solid-64x30-run': '1a7375ec:640x660',
   // GOLDEN-END
 }
 
@@ -2774,4 +2774,24 @@ test('the files and scripts openers are one plain line, and a press on an open l
   expect(snapshot(NOW).activityOpen).toBe('')
   await onShellPress($, 'dashlight-list:seg:scripts')
   expect(snapshot(NOW).activityOpen).toBe('scripts')
+})
+
+test('changes: with no edit by a tool, the card takes what git says the working tree changed, and a tool edit takes over', async () => {
+  resetDeck()
+  const run = (answers: Record<string, any>) => fake$({ process: { run: async (argv: string[]) => answers[argv.slice(1).join(' ')] ?? { exitCode: 1, stdout: '' } } })
+  await refreshGit(
+    run({
+      'branch --show-current': { exitCode: 0, stdout: 'main\n' },
+      '--no-optional-locks status --porcelain': { exitCode: 0, stdout: ' M src/a.ts\n M src/b.ts\n?? src/new.ts\n?? "\\344\\270\\255.md"\n' },
+      '--no-optional-locks -c core.quotePath=false diff --numstat --no-renames HEAD': { exitCode: 0, stdout: '5\t2\tsrc/a.ts\n10\t0\tsrc/b.ts\n-\t-\tlogo.png\n' },
+    }),
+    '/p',
+  )
+  const v = snapshot(1000)
+  expect(v.changes).toMatchObject({ added: 15, removed: 2, files: 5, fromGit: true })
+  expect(v.files.length).toBe(3) // the first three, in git's order (a name with non-ASCII letters is read back whole, below)
+  expect(v.files.map((f: any) => f.path)).toEqual(['src/a.ts', 'src/b.ts', 'logo.png']) // git's order
+  // an edit the tool reports is this session's own, and is what the card says from then on
+  await onToolEnd(fake$(), { tool: 'Edit', file_path: '/p/x.ts', tool_use_id: 'e1' }, { result: { filePath: '/p/x.ts', structuredPatch: [{ lines: ['+a', '-b'] }] } })
+  expect(snapshot(1000).changes).toMatchObject({ added: 1, removed: 1, files: 1 })
 })
