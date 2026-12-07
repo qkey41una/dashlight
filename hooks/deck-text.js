@@ -87,7 +87,7 @@ export function textRows(els, v, now) {
   if (v.switched) head.push(['  ' + v.switched.from + ' > ' + v.switched.to, C.amber])
   const tail = []
   if (v.project) tail.push(v.project)
-  if (f.git && v.branch) tail.push(v.branch + (v.dirty ? '*' : ''))
+  if (f.git && v.branch) tail.push('branch ' + v.branch + (v.dirty ? '*' : ''))
   if (v.elapsedMs !== null && v.elapsedMs !== undefined) tail.push(shortSpan(v.elapsedMs))
   if (f.cost && v.cost !== null && v.cost !== undefined) tail.push(money(v.cost))
   if (v.demo) tail.push('DEMO')
