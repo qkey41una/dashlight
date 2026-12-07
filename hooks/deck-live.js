@@ -404,8 +404,15 @@ export async function replayHistory($) {
     if (state.tools.counts.size === 0) for (const [name, t] of r.tools) state.tools.counts.set(toolLabel(name), { ok: t.ok, fail: t.fail, at: t.at || now })
     if (state.docs.length === 0) for (const d of r.docs) addDoc(d.path, d.kind, d.at || now)
     if (state.fileLog.size === 0) for (const f of r.files) addFile(f.path, f.kind, f.at || now)
-    for (const c of r.cmds.slice(-MAX_CMDS)) addCmd(c.id, c.command, c.at || now, c.failed ? 'failed' : 'done', outputTail({ stdout: c.out }))
-    state.cmds.sort((a, b) => a.at - b.at) // replayed ones are older than the live ones
+    // the replayed commands and the live ones are merged by time and trimmed once, so history never pushes out what just ran
+    {
+      const live = state.cmds
+      state.cmds = []
+      for (const c of r.cmds.slice(-MAX_CMDS)) addCmd(c.id, c.command, c.at || now, c.failed ? 'failed' : 'done', outputTail({ stdout: c.out }))
+      const have = new Set(state.cmds.map((c) => c.id))
+      state.cmds = [...state.cmds, ...live.filter((c) => !have.has(c.id))].sort((a, b) => a.at - b.at)
+      while (state.cmds.length > MAX_CMDS) state.listOpen.delete('cmd:' + state.cmds.shift().id)
+    }
     if (state.changes.files.size === 0) {
       for (const ed of r.edits) {
         const lines = patchLines(ed.tool, ed.out)
@@ -726,7 +733,7 @@ export async function onToolEnd($, e, result) {
     }
   }
   if (e.agentId !== undefined) endAgentCall(e, denied || failed)
-  if (e.tool === 'Bash' && e.agentId === undefined) finishCmd(e.tool_use_id, denied ? 'failed' : failed ? 'failed' : 'done', result && result.result, now)
+  if (e.tool === 'Bash' && e.agentId === undefined) finishCmd(e.tool_use_id, denied || failed ? 'failed' : 'done', result && result.result, now)
   // A Bash call that went to the background: its result names the task and where its output goes
   if (!denied && !failed && e.tool === 'Bash') {
     const r = result && result.result
@@ -1278,8 +1285,10 @@ export async function refreshAgents($) {
       if (!a.adopted || a.status !== 'running') continue
       const info = list.find((x) => x.id === a.id)
       // a list that merely lacks it once is not an end: twice in a row is
-      a.missed = info ? 0 : (a.missed || 0) + 1
-      if (info ? info.status !== 'running' && info.status !== 'waiting' : a.missed >= 2) {
+      if (info) a.missedAt = null
+      else if (a.missedAt == null) a.missedAt = now
+      // missing from the list for a few seconds, not for one look: refreshes also come in quick bursts
+      if (info ? info.status !== 'running' && info.status !== 'waiting' : now - a.missedAt >= 5000) {
         a.status = info && (info.status === 'failed' || info.status === 'killed') ? 'failed' : 'done'
         a.detail = a.status
       }
@@ -1603,6 +1612,7 @@ export function demoActive(now) {
 }
 
 export function resetDeck() {
+  inlineOpen = false
   state = freshState()
   demoStart = null
   // The last session's repaint timer has nothing to paint any more; a new event starts it again
@@ -1832,9 +1842,13 @@ export async function paneTree($, e) {
 
   // The framed box above the prompt: only what is moving. The band under the prompt already says the model,
   // context, limits, tool counts and cache, so the box does not say them again, and draws no picture
-  if (e.props.placement === 'inline') {
+  const inline = e.props.placement === 'inline'
+  setInlineOpen($, inline)
+  if (inline) {
     if (needsAnimation(v, now)) startTimer($)
-    return Box({ flexDirection: 'column', children: [...titleRow(Box, Text, v), ...compactRows(Box, Text, v), ...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)].slice(0, bodyRows) })
+    // the band's line moves into the box while the box is open, as claude-hud keeps everything in one place
+    const band = settings.features.band ? [Box({ key: 'in-band', flexDirection: 'row', children: fitPieces(bandPieces(v), cols).map(([t, color, bold], i) => Text({ key: 'ib' + i, color: hex(color), bold: bold === true, children: [t] })) })] : []
+    return Box({ flexDirection: 'column', children: [...titleRow(Box, Text, v), ...band, ...compactRows(Box, Text, v), ...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)].slice(0, bodyRows) })
   }
 
   if (rendererNow() === 'text') {
@@ -1953,8 +1967,21 @@ export function fitPieces(pieces, cols) {
 
 // The band: one row above the prompt, or nothing (null) when it is switched off, a question is
 // being asked there, or there is no room
+// Whether the framed box above the prompt is showing now: the band under it steps aside, its line is in the box
+let inlineOpen = false
+let inlineFlipAt = 0
+export function setInlineOpen($, open) {
+  if (inlineOpen === open) return
+  inlineOpen = open
+  // at most once a second, so two renders that disagree can never repaint each other in a loop
+  const t = Date.now()
+  if (t - inlineFlipAt < 1000) return
+  inlineFlipAt = t
+  quiet($.ui.invalidate('ui.render'))
+}
+
 export async function bandTree($, e) {
-  if (!settings.features.band || e.props.hasSurvey || e.props.maxRows < 1) return null
+  if (!settings.features.band || e.props.hasSurvey || e.props.maxRows < 1 || inlineOpen) return null
   const { Box, Text, Button } = $.ui.resolve(e)
   const now = await $.clock.now()
   const cols = Math.max(20, e.props.bodyColumns - 1)

@@ -2529,3 +2529,15 @@ test('in the framed box above the prompt only what is moving is drawn: main, the
   expect(await side.find({ type: 'Image' })).toBeDefined()
   await side.unmount()
 })
+
+test('while the box above the prompt is open the band line is in the box, and the band under it steps aside', async ($, on) => {
+  mock.clock(on)
+  resetDeck()
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ key: 'dashlight-band' })).toBeDefined()
+  const box = await $.ui.mount({ ...DECK, props: { ...DECK.props, placement: 'inline', scroll: { ...(DECK.props as any).scroll, bodyRows: 12 } }, surface: 'terminal' })
+  expect(await box.find({ key: 'in-band' })).toBeDefined()
+  expect(await band.find({ key: 'dashlight-band' })).toBeUndefined()
+  await box.unmount()
+  await band.unmount()
+})

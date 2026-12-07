@@ -36,6 +36,7 @@ import {
   layoutInfo,
   refreshTitle,
   bandTree,
+  setInlineOpen,
 } from './deck-live.js'
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -383,6 +384,17 @@ export function register(on, options) {
       // display only
     }
     return next(e)
+  })
+
+  // The box above the prompt closed: the band comes back
+  on('ui.close', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      if (e.id === DECK_PANE) setInlineOpen($, false)
+    } catch (err) {
+      // display only
+    }
+    return result
   })
 
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
