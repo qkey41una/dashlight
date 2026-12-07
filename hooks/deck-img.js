@@ -1116,9 +1116,13 @@ function crop(img, rows) {
 
 // The ids of the agents the last picture drew a card or a line for: the pane writes the others as text under it
 let shownAgents = []
+// the pane draws the files card itself, as a real box whose paths can be pressed: the picture leaves it out
+let skipDocs = false
+const docsOn = () => settings.features.docs && !skipDocs
 
 export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   shownAgents = []
+  skipDocs = Boolean(opts && opts.noDocs)
   const cols = Math.min(MAX_COLS, Math.max(30, colsIn))
   const rows = Math.min(MAX_ROWS, Math.max(6, rowsIn))
   const W = cols * CW
@@ -1220,13 +1224,13 @@ function wideGraph(img, view, now, cols, rows, y0) {
   const rightBottom = backTop + backH
   const leftRows = Math.floor((rightBottom - leftTop) / CH)
   const leftH = rightBottom - leftTop
-  const both = scriptsWanted(view) && settings.features.docs && leftH >= 2 * DOCS_MIN + GROUP_GAP
+  const both = scriptsWanted(view) && docsOn() && leftH >= 2 * DOCS_MIN + GROUP_GAP
   if (both) {
     // docs take the larger share; the scripts card sits under it, its bottom edge the back card's
     const docsH = Math.min(leftH - GROUP_GAP - DOCS_MIN, Math.max(DOCS_MIN, Math.round((leftH - GROUP_GAP) * 0.6)))
     docsCard(img, PAD, leftTop, advCols * CW, docsH, view)
     scriptsCard(img, PAD, leftTop + docsH + GROUP_GAP, advCols * CW, leftH - docsH - GROUP_GAP, view)
-  } else if (leftH >= DOCS_MIN && settings.features.docs) docsCard(img, PAD, leftTop, advCols * CW, leftH, view) // its bottom edge is the back card's
+  } else if (leftH >= DOCS_MIN && docsOn()) docsCard(img, PAD, leftTop, advCols * CW, leftH, view) // its bottom edge is the back card's
   else if (leftH >= DOCS_MIN && scriptsWanted(view)) scriptsCard(img, PAD, leftTop, advCols * CW, leftH, view)
   return Math.ceil(rightBottom / CH) + 1
 }
@@ -1284,7 +1288,7 @@ function stackGraph(img, view, now, cols, rows, y0) {
   }
 
   // docs in what remains
-  if (f.docs) {
+  if (docsOn()) {
     // as tall as what is left, up to seven rows; shown as long as the title and one entry fit with the inset
     const docH = Math.min(7 * CH, Math.floor(spaceRows - y))
     if (docH >= DOCS_MIN) {

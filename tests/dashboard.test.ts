@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, fileLinkRows, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, filesBox, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -2622,12 +2622,13 @@ test('the files card writes the whole path with the home folder as ~, and the pa
   const v = snapshot(NOW)
   expect(v.docs.map((d: any) => d.shown)).toEqual(expect.arrayContaining(['~/proj/src/a.ts', '~/proj/CLAUDE.md']))
   const link = (p: any) => ({ type: 'Link', props: p, children: p.label })
-  const rows = fileLinkRows(el('Box'), el('Text'), link, v, 3).map(flatNode).join('\n')
-  expect(rows).toContain('~/proj/src/a.ts')
+  const box = filesBox(el('Box'), el('Text'), link, v, 60)
+  expect(flatNode(box)).toContain('~/proj/src/a.ts')
+  expect(box.props.borderStyle).toBe('round') // a real box, so its paths can be pressed
   const hrefs: string[] = []
-  fileLinkRows(el('Box'), el('Text'), (p: any) => (hrefs.push(p.href), link(p)), v, 3)
+  filesBox(el('Box'), el('Text'), (p: any) => (hrefs.push(p.href), link(p)), v, 60)
   expect(hrefs).toContain('file:///h/proj/src')
-  expect(fileLinkRows(el('Box'), el('Text'), undefined, v, 3)).toEqual([]) // no Link element: nothing made up
+  expect(filesBox(el('Box'), el('Text'), undefined, v, 60)).toBe(null) // no Link element: nothing made up
 })
 
 test('a folder link encodes each segment, so a # or a space in a folder name does not end the path', async () => {
@@ -2635,7 +2636,7 @@ test('a folder link encodes each segment, so a # or a space in a folder name doe
   setSession(fake$(), '/h/proj', '/h')
   await onFile(fake$(), '/h/proj#2/my notes/a.ts', 'read')
   const hrefs: string[] = []
-  fileLinkRows(el('Box'), el('Text'), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.label }), snapshot(NOW), 3)
+  filesBox(el('Box'), el('Text'), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.label }), snapshot(NOW), 60)
   expect(hrefs).toEqual(['file:///h/proj%232/my%20notes'])
 })
 
@@ -2659,4 +2660,20 @@ test('the main card names the newest running agent, which counts as shown even w
   const out = drawDeckImage(many, 20000, 64, 26, {})
   expect(out.agentsShown).toContain('a3') // newest, named on the main card's row
   expect(new Set(out.agentsShown).size).toBe(out.agentsShown.length) // once each
+})
+
+test('with the files box in the pane, the picture leaves its own files card out, and the box is always the same height', async () => {
+  resetDeck()
+  const v = snapshot(NOW)
+  const withCard = drawDeckImage(demoState(14), 14000, 64, 50, {}).img.data
+  const without = drawDeckImage(demoState(14), 14000, 64, 50, { noDocs: true }).img.data
+  expect(withCard.some((x: number, i: number) => x !== without[i])).toBe(true)
+  const link = (p: any) => ({ type: 'Link', props: p, children: p.label })
+  const sizes: number[] = []
+  for (const paths of [[], ['/a/1.ts'], ['/a/1.ts', '/a/2.ts', '/a/3.ts', '/a/4.ts']]) {
+    resetDeck()
+    for (const p of paths) await onFile(fake$(), p, 'read')
+    sizes.push(filesBox(el('Box'), el('Text'), link, snapshot(NOW), 60).children.length)
+  }
+  expect(sizes).toEqual([4, 4, 4]) // the title and three lines, whatever the number of files
 })

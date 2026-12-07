@@ -1539,8 +1539,8 @@ function stopTimer() {
   }
 }
 
-function frameSource(v, now, cols, avail) {
-  const { img, rows, agentsShown } = drawDeckImage(v, now, cols, avail)
+function frameSource(v, now, cols, avail, opts) {
+  const { img, rows, agentsShown } = drawDeckImage(v, now, cols, avail, opts)
   const png = encodePng(img.data, img.w, img.h)
   return { source: { png: toBase64(png) }, rows, columns: Math.round(img.w / CW), agentsShown }
 }
@@ -1825,21 +1825,32 @@ export function listsTree(Box, Text, Button, v, Link) {
   return out
 }
 
-// The latest few files as plain lines whose path is a link to its folder (a terminal opens it on Cmd+click): a picture
-// cannot be pressed, so the files card has these under it
 // file:// address of a folder, each segment encoded (a # or ? in a folder name must not end the path)
 function folderHref(path) {
   const dir = path.replace(/\/[^/]*$/, '') || '/'
   return 'file://' + dir.split('/').map(encodeURIComponent).join('/')
 }
 
-export function fileLinkRows(Box, Text, Link, v, n) {
-  if (!settings.features.docs || !v.fileLog || !Link) return []
+// The files card as a real box, not a picture, so that each path can be pressed: a link to its folder, which a
+// terminal opens on Cmd+click. Always FILES_SHOWN lines tall, so the pane's height does not follow the data.
+export const FILES_SHOWN = 3
+export const FILES_BOX_ROWS = FILES_SHOWN + 3 // its title, its lines and the two edges
+export function filesBox(Box, Text, Link, v, cols) {
+  if (!settings.features.docs || !v.fileLog || !Link) return null
   const C = COLORS
-  return v.fileLog.items.slice(0, n).map((it) => {
+  const fl = v.fileLog
+  const t = v.docsTotals || { read: fl.read, write: fl.write } // every read and save, as the card always counted them
+  const rows = [Text({ key: 'fb-t', wrap: 'truncate-end', color: hex(C.soft), bold: true, children: ['files \u00b7 ' + t.read + ' read \u00b7 ' + t.write + ' saved'] })]
+  for (let i = 0; i < FILES_SHOWN; i++) {
+    const it = fl.items[i]
+    if (!it) {
+      rows.push(Text({ key: 'fb-' + i, color: hex(C.dim), children: [i === 0 && fl.total === 0 ? 'no files read yet' : ' '] }))
+      continue
+    }
     const w = it.kind === 'write'
-    return Box({ key: 'fl-' + it.key, flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(w ? C.green : C.dim), children: [w ? 'SAVED' : 'READ '] }), Text({ wrap: 'truncate-start', children: [Link({ href: folderHref(it.path), label: homePath(it.path) })] })] })
-  })
+    rows.push(Box({ key: 'fb-' + i, flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(w ? C.green : C.dim), bold: w, children: [w ? 'SAVED' : 'READ '] }), Text({ wrap: 'truncate-start', children: [Link({ href: folderHref(it.path), label: homePath(it.path) })] }), Text({ color: hex(C.dim), children: [it.count > 1 ? 'x' + it.count : ''] })] }))
+  }
+  return Box({ key: 'files-box', flexDirection: 'column', borderStyle: 'round', borderColor: hex(C.line), paddingX: 1, children: rows })
 }
 
 // A press on one of the shell lines, or on the scripts and files lists
@@ -1959,14 +1970,16 @@ export async function paneTree($, e) {
   const digest = availBase < STRIP_ROWS ? digestRows({ Box, Text }, v) : []
   // the lines under the picture come out of its height, so the whole still fits the pane: the file links are known
   // now, the agents the picture had no card for only once it is drawn (a second drawing, one row shorter each)
-  const fileLines = fileLinkRows(Box, Text, Link, v, 3)
+  // only when the picture still has a worthwhile height left after it; a short pane keeps the picture's own card
+  const filesCard = availBase - digest.length - FILES_BOX_ROWS >= STRIP_ROWS ? filesBox(Box, Text, Link, v, cols) : null
+  const fileLines = filesCard ? FILES_BOX_ROWS : 0
   const runningNoCard = (shown) => (settings.features.agents ? (v.agents || []).filter((a) => a.status === 'running' && !shown.includes(a.id)).slice(0, 3) : [])
-  let avail = Math.max(5, Math.min(250, availBase - digest.length - fileLines.length))
-  let frame = frameSource(v, now, cols, avail)
+  let avail = Math.max(5, Math.min(250, availBase - digest.length - fileLines))
+  let frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) })
   const hiddenFirst = runningNoCard(frame.agentsShown)
   if (hiddenFirst.length > 0) {
     avail = Math.max(5, avail - hiddenFirst.length)
-    frame = frameSource(v, now, cols, avail)
+    frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) })
   }
   const rasterRows = Math.max(1, frame.rows)
   view = { cols, rasterRows, avail }
@@ -1976,11 +1989,11 @@ export async function paneTree($, e) {
 
   // an agent the picture had no card for is written under it, so a running one is never out of sight
   const agentLines = agentRows(Box, Text, runningNoCard(frame.agentsShown))
-  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - agentLines.length - fileLines.length - 2)) : 0
+  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - agentLines.length - fileLines - 2)) : 0
   const lines = room > 0 ? v.log.slice(-room) : []
   return Box({
     flexDirection: 'column',
-    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...digest, ...agentLines, ...fileLines, ...shellLines, ...logLines(Box, Text, lines)],
+    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...digest, ...agentLines, ...(filesCard ? [filesCard] : []), ...shellLines, ...logLines(Box, Text, lines)],
   })
 }
 
