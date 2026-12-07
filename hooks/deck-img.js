@@ -583,8 +583,7 @@ function hudRows(view, now, dense) {
           }
           if (settings.features.git) {
             if (view.branch) {
-              put('branch ', C.dim)
-              put(view.branch + (view.dirty ? '*' : ''), C.text, true)
+              put('git:(' + view.branch + (view.dirty ? '*' : '') + ')', C.text, true)
               const g = view.git
               if (g) {
                 if (g.files) put(' ' + g.files + (g.files === 1 ? ' file' : ' files'), C.soft)
@@ -880,7 +879,7 @@ function header(img, view, w) {
     rx -= 12
   }
   if (view.branch && settings.features.git) {
-    const t = fit('branch ' + view.branch + (view.dirty ? '*' : ''), 22 * CW)
+    const t = fit('git:(' + view.branch + (view.dirty ? '*' : '') + ')', 22 * CW)
     const wd = textWidth(t) + 16
     if (rx - wd > x + 6 * CW) {
       rx -= wd

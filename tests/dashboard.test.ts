@@ -1441,12 +1441,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '42eb4055:640x946',
-  'dark-64x44-end': '2db2659a:640x946',
-  'light-64x40-run': '8f2d61e8:640x880',
+  'dark-64x44-run': '4cba8ec2:640x946',
+  'dark-64x44-end': '21ef8449:640x946',
+  'light-64x40-run': '366d46ad:640x880',
   'dark-50x26-narrow': '9c182aa4:500x572',
   'dark-64x40-empty': '04593329:640x880',
-  'solid-64x30-run': 'ce4b0031:640x660',
+  'solid-64x30-run': '43a0a253:640x660',
   // GOLDEN-END
 }
 
