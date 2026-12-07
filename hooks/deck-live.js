@@ -276,9 +276,10 @@ export async function setSession($, cwd, home) {
 // the dashboard follows, and does not wait for the next read of the transcript
 export async function onModeSet($, value) {
   // only the names the engine's modes go by; anything else is not a mode this knows how to write
-  if (typeof value !== 'string' || !['default', 'plan', 'acceptEdits', 'bypassPermissions', 'dontAsk', 'auto'].includes(value) || value === state.mode) return
-  state.mode = value
-  state.modeLive = true // the engine's word is newer than anything the transcript says
+  if (typeof value !== 'string' || !['default', 'plan', 'acceptEdits', 'bypassPermissions', 'dontAsk', 'auto'].includes(value)) return
+  state.modeLive = true // from the first word the engine gives, its word is the newer one
+  if (value === state.mode) return
+  state.mode = value // the engine's word is newer than anything the transcript says
   await touch($)
 }
 
@@ -978,7 +979,7 @@ function addDoc(path, kind, now) {
   const known = state.docs.find((d) => d.path === path)
   if (known) {
     known.count += 1
-    known.kind = kind
+    known.kind = known.kind === 'write' ? 'write' : kind // saved once stays saved, as in the files list
     known.at = now
   } else {
     state.docs.push({ path, name: docName(path, type), type, kind, count: 1, at: now })
@@ -1848,9 +1849,23 @@ export function filesBox(Box, Text, Link, v, cols) {
       continue
     }
     const w = it.kind === 'write'
-    rows.push(Box({ key: 'fb-' + i, flexDirection: 'row', columnGap: 1, children: [Text({ color: hex(w ? C.green : C.dim), bold: w, children: [w ? 'SAVED' : 'READ '] }), Text({ wrap: 'truncate-start', children: [Link({ href: folderHref(it.path), label: homePath(it.path) })] }), Text({ color: hex(C.dim), children: [it.count > 1 ? 'x' + it.count : ''] })] }))
+    // one line each: the path gives way in its middle (the start says where, the end says which file), the tag and the
+    // count keep their width
+    rows.push(
+      Box({
+        key: 'fb-' + i,
+        flexDirection: 'row',
+        columnGap: 1,
+        height: 1,
+        children: [
+          Box({ flexShrink: 0, children: [Text({ color: hex(w ? C.green : C.dim), bold: w, children: [w ? 'SAVED' : 'READ '] })] }),
+          Box({ flexShrink: 1, flexGrow: 1, children: [Text({ wrap: 'truncate-middle', children: [Link({ href: folderHref(it.path), label: homePath(it.path) })] })] }),
+          Box({ flexShrink: 0, children: [Text({ color: hex(C.dim), children: [it.count > 1 ? 'x' + it.count : ''] })] }),
+        ],
+      }),
+    )
   }
-  return Box({ key: 'files-box', flexDirection: 'column', borderStyle: 'round', borderColor: hex(C.line), paddingX: 1, children: rows })
+  return Box({ key: 'files-box', flexDirection: 'column', borderStyle: 'round', borderColor: hex(C.line), borderDimColor: true, paddingX: 1, children: rows })
 }
 
 // A press on one of the shell lines, or on the scripts and files lists
@@ -1975,11 +1990,16 @@ export async function paneTree($, e) {
   const filesCard = availBase - digest.length - FILES_BOX_ROWS >= STRIP_ROWS ? filesBox(Box, Text, Link, v, cols) : null
   const fileLines = filesCard ? FILES_BOX_ROWS : 0
   const runningNoCard = (shown) => (settings.features.agents ? (v.agents || []).filter((a) => a.status === 'running' && !shown.includes(a.id)).slice(0, 3) : [])
-  let avail = Math.max(5, Math.min(250, availBase - digest.length - fileLines))
+  const avail0 = Math.max(5, Math.min(250, availBase - digest.length - fileLines))
+  let avail = avail0
   let frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) })
-  const hiddenFirst = runningNoCard(frame.agentsShown)
-  if (hiddenFirst.length > 0) {
-    avail = Math.max(5, avail - hiddenFirst.length)
+  // a shorter picture may carry fewer cards: draw again until the rows reserved cover the agents it left out
+  let reserved = 0
+  for (let pass = 0; pass < 3; pass++) {
+    const need = runningNoCard(frame.agentsShown).length
+    if (need <= reserved) break
+    reserved = need
+    avail = Math.max(5, avail0 - reserved)
     frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) })
   }
   const rasterRows = Math.max(1, frame.rows)
@@ -1989,7 +2009,7 @@ export async function paneTree($, e) {
   if (needsAnimation(v, now)) startTimer($)
 
   // an agent the picture had no card for is written under it, so a running one is never out of sight
-  const agentLines = agentRows(Box, Text, runningNoCard(frame.agentsShown))
+  const agentLines = agentRows(Box, Text, runningNoCard(frame.agentsShown).slice(0, reserved))
   const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - agentLines.length - fileLines - 2)) : 0
   const lines = room > 0 ? v.log.slice(-room) : []
   return Box({

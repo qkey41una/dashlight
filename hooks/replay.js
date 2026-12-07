@@ -105,7 +105,8 @@ function finish(out, call, failed, result, at, home, id) {
   // any tool that names a markdown file: a write for the writing tools, a read for the rest (a Grep's `path`
   // too), exactly as the live handler counts them
   const kind = WRITE_TOOLS.has(call.name) ? 'write' : 'read'
-  for (const key of ['file_path', 'path', 'notebook_path']) if (isMd(input[key])) out.docs.push({ path: input[key], kind, at })
+  // a relative path means the folder the call ran in, as it does for the live handler
+  for (const key of ['file_path', 'path', 'notebook_path']) if (isMd(input[key])) out.docs.push({ path: resolvePath(input[key], null, call.cwd, home) || input[key], kind, at })
   // the file lists take every file a tool names (not a Grep's folder), whatever its extension
   for (const key of ['file_path', 'notebook_path']) if (typeof input[key] === 'string' && !isMd(input[key])) {
       const path = resolvePath(input[key], null, call.cwd, home)
