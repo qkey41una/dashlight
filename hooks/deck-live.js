@@ -69,6 +69,9 @@ function freshState() {
     shells: new Map(),
     shellOpen: new Set(),
     shellsSeeded: false,
+    cmds: [],
+    fileLog: new Map(),
+    listOpen: new Set(),
     replayed: false,
     replayPartial: false,
     compactions: [],
@@ -389,6 +392,8 @@ export async function replayHistory($) {
     // already counted, and must not be counted again, but it says nothing about the todo list or the compactions.
     if (state.tools.counts.size === 0) for (const [name, t] of r.tools) state.tools.counts.set(toolLabel(name), { ok: t.ok, fail: t.fail, at: t.at || now })
     if (state.docs.length === 0) for (const d of r.docs) addDoc(d.path, d.kind, d.at || now)
+    if (state.fileLog.size === 0) for (const f of r.files) addFile(f.path, f.kind, f.at || now)
+    for (const c of r.cmds.slice(-MAX_CMDS)) addCmd(c.id, c.command, c.at || now, c.failed ? 'failed' : 'done', outputTail({ stdout: c.out }))
     if (state.changes.files.size === 0) {
       for (const ed of r.edits) {
         const lines = patchLines(ed.tool, ed.out)
@@ -648,6 +653,8 @@ export async function onStepDone($, e, result) {
 // does; a subagent's calls show on its own card.
 export async function onToolStart($, e) {
   const now = await $.clock.now()
+  // the main loop's scripts only: a subagent's commands belong on its own card
+  if (e.tool === 'Bash' && e.agentId === undefined) addCmd(e.tool_use_id, e.command, now, null)
   if (e.agentId === undefined) {
     state.tools.running.set(e.tool_use_id || 'anon-' + ++toolSeq, { name: toolLabel(e.tool), detail: targetOf(e), at: now })
     state.turn.calls += 1
@@ -700,6 +707,7 @@ export async function onToolEnd($, e, result) {
       state.turn.removed += lines.removed
     }
   }
+  if (e.tool === 'Bash' && e.agentId === undefined) finishCmd(e.tool_use_id, denied ? 'failed' : failed ? 'failed' : 'done', result && result.result, now)
   // A Bash call that went to the background: its result names the task and where its output goes
   if (!denied && !failed && e.tool === 'Bash') {
     const r = result && result.result
@@ -753,6 +761,103 @@ export async function onToolEnd($, e, result) {
   else if (failed) say(now, who, text + '  failed', 'error')
   else if (edit) say(now, 'update', text, 'edit')
   await touch($)
+}
+
+// ---------------------------------------------------------------- scripts and files, as pressable lists
+
+const MAX_CMDS = 30
+const MAX_FILES = 60
+const LIST_SHOWN = 6
+const CMD_CHARS = 1500
+
+// Output of a finished command: the last lines, masked and without colour codes
+function outputTail(r) {
+  if (!r || typeof r !== 'object') return []
+  const text = [typeof r.stdout === 'string' ? r.stdout : '', typeof r.stderr === 'string' ? r.stderr : ''].filter((t) => t !== '').join('\n')
+  if (text === '') return []
+  return tailLines(stripAnsi(text.slice(-65536)).split('\n').map((l) => redact(l)).join('\n'), TAIL_LINES, 70)
+}
+
+// A foreground Bash call is starting (or, from a replay, already over: `status` says how it ended)
+function addCmd(id, command, at, status, out) {
+  // no id, no way to match its end: not tracked
+  if (typeof command !== 'string' || command.trim() === '' || !id) return
+  const key = id
+  if (state.cmds.some((c) => c.id === key)) return
+  // masked before it is cut: a key cut in two would no longer look like one
+  state.cmds.push({ id: key, command: redact(command.slice(0, 20000)).slice(0, CMD_CHARS), at, endedAt: status ? at : null, status: status || 'running', out: out || [], timed: !status })
+  while (state.cmds.length > MAX_CMDS) {
+    const gone = state.cmds.shift()
+    state.listOpen.delete('cmd:' + gone.id)
+  }
+}
+
+function finishCmd(id, status, r, now) {
+  const c = state.cmds.find((x) => x.id === id)
+  if (!c) return
+  // one that went to the background is a shell now: its line lives with the shells
+  if (r && typeof r.backgroundTaskId === 'string') {
+    state.cmds = state.cmds.filter((x) => x !== c)
+    state.listOpen.delete('cmd:' + id)
+    return
+  }
+  c.status = status === 'done' && r && r.interrupted === true ? 'failed' : status
+  c.endedAt = now
+  c.out = outputTail(r)
+}
+
+function addFile(path, kind, now) {
+  const known = state.fileLog.get(path)
+  if (known) {
+    known.count += 1
+    known.kind = kind
+    known.at = now
+  } else {
+    state.fileLog.set(path, { path, kind, count: 1, at: now })
+    if (state.fileLog.size > MAX_FILES) {
+      const oldest = [...state.fileLog.values()].sort((a, b) => a.at - b.at)[0]
+      state.fileLog.delete(oldest.path)
+      state.listOpen.delete('file:' + oldest.path)
+    }
+  }
+}
+
+// A file was read or written: any kind of file, by any tool
+export async function onFile($, path, kind) {
+  addFile(path, kind, await $.clock.now())
+  await touch($)
+}
+
+// A press on a section header, a script or a file: open it, or fold it
+export async function toggleList($, key) {
+  if (state.listOpen.has(key)) state.listOpen.delete(key)
+  else state.listOpen.add(key)
+  await touch($)
+}
+
+function cmdsView(st, now) {
+  const newest = st.cmds.slice().reverse()
+  const items = newest.slice(0, LIST_SHOWN).map((c) => ({
+    key: 'cmd:' + c.id,
+    command: c.command,
+    status: c.status,
+    ranMs: c.timed && c.endedAt !== null ? Math.max(0, c.endedAt - c.at) : null, // a replayed one has no true duration
+    open: st.listOpen.has('cmd:' + c.id),
+    out: c.out,
+  }))
+  return { total: st.cmds.length, failed: st.cmds.filter((c) => c.status === 'failed').length, open: st.listOpen.has('sec:cmds'), items, more: Math.max(0, st.cmds.length - items.length) }
+}
+
+function fileLogView(st) {
+  const newest = [...st.fileLog.values()].sort((a, b) => b.at - a.at)
+  let read = 0
+  let write = 0
+  for (const f of newest) {
+    if (f.kind === 'write') write += 1
+    else read += 1
+  }
+  const items = newest.slice(0, LIST_SHOWN).map((f) => ({ key: 'file:' + f.path, path: f.path, kind: f.kind, count: f.count, at: f.at, open: st.listOpen.has('file:' + f.path) }))
+  return { total: newest.length, read, write, open: st.listOpen.has('sec:files'), items, more: Math.max(0, newest.length - items.length) }
 }
 
 function docType(path) {
@@ -1263,6 +1368,8 @@ export function viewOf(st, now) {
     trends: trendsView(st, now),
     breakdown: breakdownView(st),
     shells: shellsView(st, now),
+    cmdLog: cmdsView(st, now),
+    fileLog: fileLogView(st),
     mode: st.mode,
     compact: compactView(st, now),
     changes: changesView(st),
@@ -1496,9 +1603,81 @@ export function shellsTree(Box, Text, Button, v) {
   return out
 }
 
-// A press on one of the shell lines
+// The scripts and files lists: a header line each (always there, so the pane's height does not follow the data),
+// and under an opened header the latest few, each one pressable for its details
+function clock(at) {
+  const d = new Date(at)
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
+}
+
+export function listsTree(Box, Text, Button, v) {
+  const C = COLORS
+  const out = []
+  const header = (key, open, parts) => Button({ key: 'dashlight-list:' + key, onPress: noop, children: [Text({ color: hex(C.dim), children: [open ? '\u25be ' : '\u25b8 '] }), ...parts] })
+  const cl = settings.features.shells ? v.cmdLog : null
+  if (cl) {
+    const parts = [Text({ color: hex(C.soft), bold: true, children: ['scripts '] }), Text({ color: hex(cl.total > 0 ? C.soft : C.dim), children: [cl.total > 0 ? cl.total + ' run' + (cl.failed > 0 ? ' \u00b7 ' + cl.failed + ' failed' : '') : 'none yet'] })]
+    out.push(header('sec:cmds', cl.open, parts))
+    if (cl.open) {
+      for (const it of cl.items) {
+        const color = it.status === 'running' ? C.orange : it.status === 'failed' ? C.red : C.green
+        const mark = it.status === 'running' ? '\u25d0' : it.status === 'failed' ? '\u2717' : '\u2713'
+        out.push(
+          Button({
+            key: 'dashlight-list:' + it.key,
+            onPress: noop,
+            children: [
+              Text({ color: hex(C.dim), children: ['  ' + (it.open ? '\u25be ' : '\u25b8 ')] }),
+              Text({ color: hex(color), children: [mark + ' '] }),
+              Text({ wrap: 'truncate-end', children: [it.command.split('\n')[0]] }),
+            ],
+          }),
+        )
+        if (it.open) {
+          it.command.split('\n').slice(0, 8).forEach((l, i) => out.push(Text({ key: 'cmd-' + it.key + '-c' + i, wrap: 'truncate-end', children: ['      ' + l] })))
+          out.push(Text({ key: 'cmd-' + it.key + '-s', color: hex(color), children: ['      ' + (it.status === 'running' ? 'running' : it.status === 'failed' ? 'failed' : 'done') + (it.status !== 'running' && it.ranMs !== null ? ' in ' + (it.ranMs < 1000 ? '<1s' : Math.round(it.ranMs / 1000) + 's') : '')] }))
+          if (it.out.length > 0) it.out.forEach((l, i) => out.push(Text({ key: 'cmd-' + it.key + '-o' + i, wrap: 'truncate-end', color: hex(C.dim), children: ['      ' + l] })))
+          else if (it.status !== 'running') out.push(Text({ key: 'cmd-' + it.key + '-o', color: hex(C.dim), children: ['      no output'] }))
+        }
+      }
+      if (cl.more > 0) out.push(Text({ key: 'cmd-more', color: hex(C.dim), children: ['  +' + cl.more + ' earlier'] }))
+    }
+  }
+  const fl = settings.features.docs ? v.fileLog : null
+  if (fl) {
+    const parts = [Text({ color: hex(C.soft), bold: true, children: ['files '] }), Text({ color: hex(fl.total > 0 ? C.soft : C.dim), children: [fl.total > 0 ? fl.read + ' read \u00b7 ' + fl.write + ' saved' : 'none yet'] })]
+    out.push(header('sec:files', fl.open, parts))
+    if (fl.open) {
+      for (const it of fl.items) {
+        const w = it.kind === 'write'
+        out.push(
+          Button({
+            key: 'dashlight-list:' + it.key,
+            onPress: noop,
+            children: [
+              Text({ color: hex(C.dim), children: ['  ' + (it.open ? '\u25be ' : '\u25b8 ')] }),
+              Text({ color: hex(w ? C.green : C.dim), children: [(w ? 'SAVED ' : 'READ  ')] }),
+              Text({ wrap: 'truncate-start', children: [it.path] }),
+              Text({ color: hex(C.dim), children: [it.count > 1 ? '  x' + it.count : ''] }),
+            ],
+          }),
+        )
+        if (it.open) out.push(Text({ key: 'file-' + it.key, color: hex(C.dim), children: ['      ' + it.path + '  \u00b7  last ' + clock(it.at) + ' \u00b7 ' + it.count + (it.count === 1 ? ' time' : ' times')] }))
+      }
+      if (fl.more > 0) out.push(Text({ key: 'file-more', color: hex(C.dim), children: ['  +' + fl.more + ' earlier'] }))
+    }
+  }
+  return out
+}
+
+// A press on one of the shell lines, or on the scripts and files lists
 export async function onShellPress($, element) {
-  if (typeof element !== 'string' || !element.startsWith('dashlight-shell:')) return false
+  if (typeof element !== 'string') return false
+  if (element.startsWith('dashlight-list:')) {
+    await toggleList($, element.slice('dashlight-list:'.length))
+    return true
+  }
+  if (!element.startsWith('dashlight-shell:')) return false
   await toggleShell($, element.slice('dashlight-shell:'.length))
   return true
 }
@@ -1523,14 +1702,14 @@ export async function paneTree($, e) {
     // No picture: plain text rows, redrawn whenever something changes
     if (needsAnimation(v, now)) startTimer($)
     const rows = textRows({ Box, Text }, v, now)
-    const shellLines = shellsTree(Box, Text, Button, v)
+    const shellLines = [...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)]
     const room = Math.max(0, Math.min(8, bodyRows - rows.length - shellLines.length - 2))
     const lines = settings.features.log && room > 0 ? v.log.slice(-room) : []
     return Box({ flexDirection: 'column', children: [...rows, ...shellLines, ...logLines(Box, Text, lines)] })
   }
 
   const textRowsWanted = settings.features.log ? Math.max(3, Math.min(9, Math.floor(bodyRows * 0.22))) : 1
-  const shellLines = shellsTree(Box, Text, Button, v)
+  const shellLines = [...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v)]
   const availBase = bodyRows - textRowsWanted - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)
   // A short pane's picture is only the header, the gauges and the cast: what it has no room for goes under it as a
   // digest, whose rows come out of the picture's height, so the whole still fits the pane

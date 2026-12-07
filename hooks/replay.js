@@ -49,9 +49,10 @@ const isMd = (p) => typeof p === 'string' && /\.md$/i.test(p)
 
 // Read a chunk of transcript lines. `partial` is true when the chunk starts mid-file, so its first line may be
 // cut and is skipped. Returns { tools: Map name -> { ok, fail, at }, todos, docs: [{ path, kind, at }],
+// files: [{ path, kind, at }] (every file a tool named, md or not), cmds: [{ id, command, failed, at, out }],
 // edits: [{ tool, out }], compactions: [{ at }] }.
 export function replayTranscript(chunk, partial, cwd, home) {
-  const out = { tools: new Map(), todos: null, docs: [], edits: [], compactions: [] }
+  const out = { tools: new Map(), todos: null, docs: [], files: [], cmds: [], edits: [], compactions: [] }
   const lines = String(chunk || '').split('\n')
   if (partial) lines.shift()
   const pending = new Map() // tool_use id -> the call
@@ -79,26 +80,34 @@ export function replayTranscript(chunk, partial, cwd, home) {
       } else if (b.type === 'tool_result' && e.type === 'user' && b.tool_use_id && pending.has(b.tool_use_id)) {
         const call = pending.get(b.tool_use_id)
         pending.delete(b.tool_use_id)
-        finish(out, call, b.is_error === true, e.toolUseResult, at, home)
+        finish(out, call, b.is_error === true, e.toolUseResult, at, home, b.tool_use_id)
       }
     }
   }
+  for (const d of out.docs) out.files.push({ path: d.path, kind: d.kind, at: d.at })
+  out.files.sort((a, b) => (a.at || 0) - (b.at || 0))
   return out
 }
 
-function finish(out, call, failed, result, at, home) {
+function finish(out, call, failed, result, at, home, id) {
   const tally = out.tools.get(call.name) || { ok: 0, fail: 0, at: 0 }
   if (failed) tally.fail += 1
   else tally.ok += 1
   if (at) tally.at = at
   out.tools.set(call.name, tally)
-  if (failed) return
   const input = call.input
+  if (call.name === 'Bash' && typeof input.command === 'string' && !(result && typeof result === 'object' && typeof result.backgroundTaskId === 'string')) {
+    const text = result && typeof result === 'object' ? [result.stdout, result.stderr].filter((t) => typeof t === 'string' && t !== '').join('\n') : ''
+    out.cmds.push({ id, command: input.command, failed, at, out: text.slice(-65536) })
+  }
+  if (failed) return
   if (call.name === 'TodoWrite' && Array.isArray(input.todos)) out.todos = input.todos
   // any tool that names a markdown file: a write for the writing tools, a read for the rest (a Grep's `path`
   // too), exactly as the live handler counts them
   const kind = WRITE_TOOLS.has(call.name) ? 'write' : 'read'
   for (const key of ['file_path', 'path', 'notebook_path']) if (isMd(input[key])) out.docs.push({ path: input[key], kind, at })
+  // the file lists take every file a tool names (not a Grep's folder), whatever its extension
+  for (const key of ['file_path', 'notebook_path']) if (typeof input[key] === 'string' && input[key].startsWith('/') && !isMd(input[key])) out.files.push({ path: normalize(input[key]), kind, at })
   if (call.name === 'Bash' && typeof input.command === 'string') {
     for (const [word, kind, dir] of bashNotes(input.command)) {
       const path = resolvePath(word, dir, call.cwd, home)

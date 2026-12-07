@@ -28,6 +28,7 @@ import {
   primeUsage,
   replayHistory,
   onDoc,
+  onFile,
   setSession,
   setEnv,
   resetDeck,
@@ -102,7 +103,6 @@ function refreshOnOpen($) {
   $.clock.after(120, () => replayHistory($).catch(() => {}))
 }
 
-export function register(on, options) {
 // Top-level so `$` may be passed to it (see the static checks in the wiki)
 // Once per process: a pane the person closed does not come back after /clear or a resume
 let autoOpened = false
@@ -113,6 +113,7 @@ async function openAtStart($) {
   await $.ui.open({ id: DECK_PANE, title: 'Dashboard', rows: 46, columns: settings.paneColumns, ...(settings.background === 'transparent' ? { backgroundColor: 'transparent' } : {}) })
 }
 
+export function register(on, options) {
   // Colours, switches and the background. The theme is refined at session start, when Claude Code's
   // own theme can be read; until then "auto" is dark.
   applyOptions(options)
@@ -171,10 +172,10 @@ async function openAtStart($) {
       // a session already under way (reopened, resumed, reloaded) starts with its figures, not with nothing
       $.clock.after(250, () => primeUsage($).catch(() => {}))
       $.clock.after(600, () => replayHistory($).catch(() => {}))
-    } catch (err) {
       // Open the dashboard beside the chat without asking for focus. Opened by the mod itself, the engine shows it
       // only in a wide terminal (144 columns, 110 once the person has opened it themselves); /deck always works.
       $.clock.after(700, () => openAtStart($).catch(() => {}))
+    } catch (err) {
       // display only
     }
     return next(e)
@@ -222,7 +223,18 @@ async function openAtStart($) {
           for (const [raw, kind, dir] of touched(e)) {
             const abs = absPathOf(raw, dir)
             // a path with a variable we could not expand ($S/notes.md) is not a file
-            if (!abs.includes('$')) await onDoc($, abs, kind)
+            if (!abs.includes('$')) {
+              await onDoc($, abs, kind)
+              await onFile($, abs, kind)
+            }
+          }
+          // every other file a tool names (a Grep's `path` is a folder, so only these two keys)
+          const kind = WRITE_TOOLS.has(e.tool) ? 'write' : 'read'
+          for (const key of ['file_path', 'notebook_path']) {
+            if (typeof e[key] === 'string' && !e[key].toLowerCase().endsWith('.md')) {
+              const abs = absPathOf(e[key], null)
+              if (!abs.includes('$')) await onFile($, abs, kind)
+            }
           }
         }
       } catch (err) {

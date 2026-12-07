@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -2379,4 +2379,109 @@ test('review fixes: a width of nothing draws nothing', async () => {
   expect(fit('hello', 0)).toBe('')
   expect(fit('hello', -5)).toBe('')
   expect(fit('hello', 35)).toBe('he~')
+})
+
+// ---- scripts and files lists, and the dashboard opening by itself
+
+const el = (type: string) => (props: any) => ({ type, props, children: props.children })
+const flatNode = (node: any): string => (Array.isArray(node) ? node.map(flatNode).join('') : node && typeof node === 'object' ? flatNode(node.children) : String(node ?? ''))
+const listText = (v: any) => listsTree(el('Box'), el('Text'), el('Button'), v).map(flatNode).join('\n')
+
+test('every foreground command is kept with its output, a background one is left to the shells, and keys are masked', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onToolStart($, { tool: 'Bash', command: 'npm test', tool_use_id: 'a' })
+  await onToolEnd($, { tool: 'Bash', command: 'npm test', tool_use_id: 'a' }, { result: { stdout: 'ok 1\nok 2\n', stderr: '' } })
+  await onToolStart($, { tool: 'Bash', command: 'curl -H "Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123" x', tool_use_id: 'b' })
+  await onToolEnd($, { tool: 'Bash', command: 'curl', tool_use_id: 'b' }, { result: { stdout: '', stderr: 'boom' }, isError: true })
+  await onToolStart($, { tool: 'Bash', command: 'npm run dev', tool_use_id: 'c' })
+  await onToolEnd($, { tool: 'Bash', command: 'npm run dev', tool_use_id: 'c' }, { result: { backgroundTaskId: 'bg', backgroundOutputPath: '/tmp/t/bg.output' } })
+  const v = snapshot(NOW)
+  expect(v.cmdLog.total).toBe(2) // the background one is a shell, not here
+  expect(v.cmdLog.items.map((i: any) => i.status)).toEqual(['failed', 'done']) // newest first
+  expect(v.cmdLog.items[1].out).toEqual(['ok 1', 'ok 2'])
+  expect(v.cmdLog.items[0].command).not.toContain('abcdefghijklmnop')
+  expect(v.shells.items).toHaveLength(1)
+})
+
+test('files are kept whatever their kind, once each with a count, and the lists open and fold on a press', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onFile($, '/w/src/a.ts', 'read')
+  await onFile($, '/w/src/a.ts', 'write')
+  await onFile($, '/w/notes.md', 'read')
+  let v = snapshot(NOW)
+  expect(v.fileLog).toMatchObject({ total: 2, read: 1, write: 1, open: false })
+  // folded: the headers only, so the pane's height does not follow the data
+  expect(listText(v)).toContain('2 read'.replace('2', '1'))
+  expect(listText(v)).not.toContain('/w/src/a.ts')
+  await toggleList($, 'sec:files')
+  v = snapshot(NOW)
+  expect(listText(v)).toContain('/w/src/a.ts')
+  expect(listText(v)).toContain('x2')
+  await toggleList($, 'file:/w/src/a.ts')
+  expect(listText(snapshot(NOW))).toContain('2 times')
+  await toggleList($, 'sec:files')
+  expect(listText(snapshot(NOW))).not.toContain('/w/src/a.ts')
+})
+
+test('scripts and files follow the shells and docs switches', async () => {
+  resetDeck()
+  await onFile(fake$(), '/w/a.ts', 'read')
+  expect(listText(snapshot(NOW))).toContain('scripts')
+  applyOptions({ show_shells: false })
+  expect(listText(snapshot(NOW))).not.toContain('scripts')
+  applyOptions({ show_docs: false })
+  expect(listText(snapshot(NOW))).not.toContain('files')
+  applyOptions({})
+})
+
+test('a replay brings back the commands and every file a tool named', async () => {
+  const line = (o: any) => JSON.stringify(o)
+  const chunk = [
+    line({ type: 'assistant', cwd: '/w', timestamp: '2026-12-07T10:00:00Z', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: '/w/src/a.ts' } }, { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'ls' } }] } }),
+    line({ type: 'user', timestamp: '2026-12-07T10:00:01Z', toolUseResult: { stdout: 'x' }, message: { content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'ok' }, { type: 'tool_result', tool_use_id: 'b1', content: 'x' }] } }),
+  ].join('\n')
+  const r = replayTranscript(chunk, false, '/w', '/h')
+  expect(r.files.map((f: any) => f.path)).toEqual(['/w/src/a.ts'])
+  expect(r.cmds.map((c: any) => c.command)).toEqual(['ls'])
+})
+
+test('the dashboard opens by itself at session start, without taking focus', async ($, on) => {
+  const clock = mock.clock(on)
+  resetDeck()
+  const opened: any[] = []
+  on('session.start', () => ({ cwd: '/work' }))
+  on('command.register', () => ({ value: undefined }))
+  on('env.get', () => ({ value: '' }))
+  on('ui.open', ($: any, e: any) => {
+    opened.push(e)
+    return { value: { isPlaced: false, reason: 'narrow' } } // a narrow terminal: it waits, and nothing breaks
+  })
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await clock.advance(1000)
+  expect(opened.length).toBeGreaterThanOrEqual(1)
+  expect(opened[0].id).toBe('deck')
+  expect(opened[0].focus).toBeUndefined()
+})
+
+test('in the pane, the files and scripts headers open on a press and each entry opens to its details', { options: { renderer: 'text' } }, async ($, on) => {
+  mock.clock(on)
+  resetDeck()
+  on('session.start', () => ({ cwd: '/work' }))
+  on('command.register', () => ({ value: undefined }))
+  on('tool.call', () => ({ result: { stdout: 'built ok\n', stderr: '' } }))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.tool.call({ tool: 'Read', file_path: '/work/src/main.ts', tool_use_id: 'r1' })
+  await $.tool.call({ tool: 'Bash', command: 'make build', tool_use_id: 'b1' })
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /src\/main\.ts/ })).toBeUndefined() // folded
+  await ui.press({ key: 'dashlight-list:sec:files' })
+  expect(await ui.find({ type: 'Text', text: /\/work\/src\/main\.ts/ })).toBeDefined()
+  await ui.press({ key: 'dashlight-list:sec:cmds' })
+  expect(await ui.find({ type: 'Text', text: /make build/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /built ok/ })).toBeUndefined()
+  await ui.press({ key: 'dashlight-list:cmd:b1' })
+  expect(await ui.find({ type: 'Text', text: /built ok/ })).toBeDefined()
+  await ui.unmount()
 })
