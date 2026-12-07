@@ -1199,7 +1199,8 @@ function handOverLink(img, x, y0, y1, a, view, now, first = true) {
     link(img, [[x, y0], [x, y1]], color, 0, now)
     return
   }
-  link(img, [[x, y0], [x, y1]], color, on ? 2 : mainBusy(view) ? 1 : 0, now)
+  // with no agent there is nothing to hand to: the line rests, whatever the main session is doing
+  link(img, [[x, y0], [x, y1]], color, on ? 2 : a && mainBusy(view) ? 1 : 0, now)
   text(img, 'delegate', x + 14, y0 + Math.round((y1 - y0) / 2 - CH / 2), on ? color : C.dim)
 }
 

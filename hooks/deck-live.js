@@ -1032,6 +1032,8 @@ export async function onTurnComplete($, e) {
     state.advisor.status = 'idle'
     state.advisor.chips.forEach((c) => (c.lit = false))
     state.tools.running.clear()
+    // a command whose end never came (interrupted, cut off) is not still running once the turn is over
+    for (const c of state.cmds) if (c.status === 'running') c.status = 'failed'
     // A turn cut short leaves no result to come: its agents are not still running. After a normal
     // answer a background agent may carry on, so those keep their state.
     if (e.reason !== undefined && e.reason !== 'answer') {
@@ -1834,15 +1836,22 @@ function folderHref(path) {
 
 // The files card as a real box, not a picture, so that each path can be pressed: a link to its folder, which a
 // terminal opens on Cmd+click. Always FILES_SHOWN lines tall, so the pane's height does not follow the data.
+// The dot in front of a file, by what it is (memory, rule, skill, CLAUDE.md, anything else), as the files card always had
+function docDot(path) {
+  const C = COLORS
+  return { memory: C.purple, rule: C.amber, skill: C.blue, claude: C.orange }[docType(path)] || C.soft
+}
+
 export const FILES_SHOWN = 3
-export const FILES_BOX_ROWS = FILES_SHOWN + 3 // its title, its lines and the two edges
-export function filesBox(Box, Text, Link, v, cols) {
+// How many lines the box has: from the pane's height alone (never from the data), so a short pane gets a short box
+export const filesShownFor = (bodyRows) => (bodyRows >= 26 ? FILES_SHOWN : bodyRows >= 18 ? 2 : 1)
+export function filesBox(Box, Text, Link, v, cols, shown = FILES_SHOWN) {
   if (!settings.features.docs || !v.fileLog || !Link) return null
   const C = COLORS
   const fl = v.fileLog
   const t = v.docsTotals || { read: fl.read, write: fl.write } // every read and save, as the card always counted them
   const rows = [Text({ key: 'fb-t', wrap: 'truncate-end', color: hex(C.soft), bold: true, children: ['files \u00b7 ' + t.read + ' read \u00b7 ' + t.write + ' saved'] })]
-  for (let i = 0; i < FILES_SHOWN; i++) {
+  for (let i = 0; i < shown; i++) {
     const it = fl.items[i]
     if (!it) {
       rows.push(Text({ key: 'fb-' + i, color: hex(C.dim), children: [i === 0 && fl.total === 0 ? 'no files read yet' : ' '] }))
@@ -1858,6 +1867,7 @@ export function filesBox(Box, Text, Link, v, cols) {
         columnGap: 1,
         height: 1,
         children: [
+          Box({ flexShrink: 0, children: [Text({ color: hex(docDot(it.path)), children: ['\u25cf'] })] }),
           Box({ flexShrink: 0, children: [Text({ color: hex(w ? C.green : C.dim), bold: w, children: [w ? 'SAVED' : 'READ '] })] }),
           Box({ flexShrink: 1, flexGrow: 1, children: [Text({ wrap: 'truncate-middle', children: [Link({ href: folderHref(it.path), label: homePath(it.path) })] })] }),
           Box({ flexShrink: 0, children: [Text({ color: hex(C.dim), children: [it.count > 1 ? 'x' + it.count : ''] })] }),
@@ -1986,9 +1996,9 @@ export async function paneTree($, e) {
   const digest = availBase < STRIP_ROWS ? digestRows({ Box, Text }, v) : []
   // the lines under the picture come out of its height, so the whole still fits the pane: the file links are known
   // now, the agents the picture had no card for only once it is drawn (a second drawing, one row shorter each)
-  // only when the picture still has a worthwhile height left after it; a short pane keeps the picture's own card
-  const filesCard = availBase - digest.length - FILES_BOX_ROWS >= STRIP_ROWS ? filesBox(Box, Text, Link, v, cols) : null
-  const fileLines = filesCard ? FILES_BOX_ROWS : 0
+  const filesShown = filesShownFor(bodyRows)
+  const filesCard = filesBox(Box, Text, Link, v, cols, filesShown)
+  const fileLines = filesCard ? filesShown + 3 : 0 // its title, its lines and the two edges
   const runningNoCard = (shown) => (settings.features.agents ? (v.agents || []).filter((a) => a.status === 'running' && !shown.includes(a.id)).slice(0, 3) : [])
   const avail0 = Math.max(5, Math.min(250, availBase - digest.length - fileLines))
   let avail = avail0
