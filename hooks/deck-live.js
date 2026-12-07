@@ -6,7 +6,7 @@ import { textRows, digestRows } from './deck-text.js'
 import { COLORS, settings, hex } from './settings.js'
 import { demoState, DEMO_SECONDS } from './deck-demo.js'
 import { encodePng } from './png.js'
-import { CW } from './px.js'
+import { CW, CH } from './px.js'
 import { toBase64 } from './b64.js'
 import { parseTranscript, tailLines, stripAnsi } from './shells.js'
 import { replayTranscript } from './replay.js'
@@ -71,7 +71,7 @@ function freshState() {
     shellOpen: new Set(),
     shellsSeeded: false,
     cmds: [],
-    activitySeg: 'files',
+    activityOpen: '',
     evicted: new Set(),
     fileTotals: { read: 0, write: 0 },
     fileLog: new Map(),
@@ -1491,7 +1491,7 @@ export function viewOf(st, now) {
     breakdown: breakdownView(st),
     shells: shellsView(st, now),
     cmdLog: cmdsView(st, now),
-    activitySeg: st.activitySeg,
+    activityOpen: st.activityOpen,
     fileLog: fileLogView(st),
     agentLog: agentLogView(st),
     mode: st.mode,
@@ -1520,7 +1520,8 @@ export function viewOf(st, now) {
 function currentView(now) {
   // The demo plays two passes and ends, so closing its pane never leaves it running
   if (demoStart !== null && now - demoStart > 2 * DEMO_SECONDS * 1000) demoStart = null
-  if (demoStart !== null) return demoState(((now - demoStart) / 1000) % DEMO_SECONDS)
+  // (which list is open is the person's own choice, in the demo as in a session)
+  if (demoStart !== null) return { ...demoState(((now - demoStart) / 1000) % DEMO_SECONDS), activityOpen: state.activityOpen }
   return viewOf(state, now)
 }
 
@@ -1546,9 +1547,9 @@ function stopTimer() {
 }
 
 function frameSource(v, now, cols, avail, opts) {
-  const { img, rows, agentsShown } = drawDeckImage(v, now, cols, avail, opts)
+  const { img, rows, agentsShown, hits } = drawDeckImage(v, now, cols, avail, opts)
   const png = encodePng(img.data, img.w, img.h)
-  return { source: { png: toBase64(png) }, rows, columns: Math.round(img.w / CW), agentsShown }
+  return { source: { png: toBase64(png) }, rows, columns: Math.round(img.w / CW), agentsShown, hits }
 }
 
 function startTimer($) {
@@ -1843,34 +1844,24 @@ function docDot(path) {
   return { memory: C.purple, rule: C.amber, skill: C.blue, claude: C.orange }[docType(path)] || C.soft
 }
 
-// The activity list under the picture: what Claude has read and saved, and what it has run, in one place with a
-// segmented control to choose between them (as an iOS list does), so the two never take a box each. Not a picture,
-// so every row can be pressed: a file opens its folder (a link, which the terminal opens on Cmd+click), a command
-// opens to its output. Its height comes from the pane alone: a rule, the control, and `shown` rows.
+// The list of what Claude has read and saved, or what it has run, opened from the pill for it in the picture's setup
+// row (the picture is the same with it closed). Not a picture, so every row can be pressed: a file opens its folder (a
+// link, which the terminal opens on Cmd+click), a command opens to its output. Its height comes from the pane alone
+// (`shown` rows), plus what an opened command adds.
 export const ACTIVITY_SHOWN = 3
-// What the last list built: how many rows it is (an opened command adds its own), and which of the picture's cards it
-// stands in for, so the pane reserves exactly that much and leaves out only those
-let activityRows = 0
-let activityFiles = false
-let activityScripts = false
 export const activityShownFor = (bodyRows) => (bodyRows >= 26 ? ACTIVITY_SHOWN : bodyRows >= 18 ? 2 : 1)
+// What the last list built: how many rows it is, so the pane reserves exactly that much
+let activityRows = 0
 export function activityBox(Box, Text, Button, Link, v, cols, shown = ACTIVITY_SHOWN) {
   const C = COLORS
-  const files = settings.features.docs && v.fileLog && Link ? v.fileLog : null
-  const cmds = settings.features.shells && v.cmdLog ? v.cmdLog : null
+  const seg = v.activityOpen
+  const files = seg === 'files' && settings.features.docs && v.fileLog && Link ? v.fileLog : null
+  const cmds = seg === 'scripts' && settings.features.shells && v.cmdLog ? v.cmdLog : null
   if (!files && !cmds) return null
-  const seg = v.activitySeg === 'scripts' && cmds ? 'scripts' : files ? 'files' : 'scripts'
-  activityFiles = Boolean(files)
-  activityScripts = Boolean(cmds)
   const t = v.docsTotals || (files ? { read: files.read, write: files.write } : { read: 0, write: 0 })
-  const tab = (key, label, count, on) =>
-    Button({ key: 'dashlight-list:seg:' + key, plain: true, onPress: noop, children: [Text({ bold: on, inverse: on, color: on ? undefined : hex(C.dim), children: [' ' + label + ' ' + count + ' '] })] })
-  const tabs = []
-  if (files) tabs.push(tab('files', 'Files', files.total, seg === 'files'))
-  if (cmds) tabs.push(tab('scripts', 'Scripts', cmds.total, seg === 'scripts'))
-  const summary = seg === 'files' ? t.read + ' read \u00b7 ' + t.write + ' saved' : cmds.total + ' run' + (cmds.failed > 0 ? ' \u00b7 ' + cmds.failed + ' failed' : '')
-  const rows = []
-  if (seg === 'files') {
+  const title = files ? 'Files \u00b7 ' + t.read + ' read \u00b7 ' + t.write + ' saved' : 'Scripts \u00b7 ' + cmds.total + ' run' + (cmds.failed > 0 ? ' \u00b7 ' + cmds.failed + ' failed' : '')
+  const rows = [Text({ key: 'ac-t', wrap: 'truncate-end', color: hex(C.soft), bold: true, children: [title] })]
+  if (files) {
     for (let i = 0; i < shown; i++) {
       const it = files.items[i]
       if (!it) {
@@ -1909,7 +1900,7 @@ export function activityBox(Box, Text, Button, Link, v, cols, shown = ACTIVITY_S
           key: 'dashlight-list:' + it.key,
           plain: true,
           onPress: noop,
-          children: [Text({ color: hex(color), children: [(it.open ? '\u25be ' : mark + ' ')] }), Text({ wrap: 'truncate-end', children: [it.command.split('\n')[0]] })],
+          children: [Text({ color: hex(color), children: [it.open ? '\u25be ' : mark + ' '] }), Text({ wrap: 'truncate-end', children: [it.command.split('\n')[0]] })],
         }),
       )
       if (it.open) {
@@ -1919,23 +1910,50 @@ export function activityBox(Box, Text, Button, Link, v, cols, shown = ACTIVITY_S
       }
     }
   }
-  activityRows = 2 + rows.length
-  return Box({
-    key: 'activity',
-    flexDirection: 'column',
-    children: [
-      Text({ key: 'ac-rule', color: hex(C.line), children: ['\u2500'.repeat(Math.max(8, cols))] }),
-      Box({ key: 'ac-tabs', flexDirection: 'row', columnGap: 1, children: [...tabs, Box({ flexGrow: 1 }), Text({ color: hex(C.dim), children: [summary] })] }),
-      ...rows,
-    ],
-  })
+  activityRows = rows.length
+  return Box({ key: 'activity', flexDirection: 'column', children: rows })
+}
+
+// When the picture had no room for its setup row (so no pills to press), the same two controls as one plain line under it
+export function openersRow(Box, Text, Button, v, keys = ['files', 'scripts']) {
+  const C = COLORS
+  const seg = (key, label, count, on) => Button({ key: 'dashlight-list:seg:' + key, plain: true, onPress: noop, children: [Text({ bold: on, inverse: on, color: on ? undefined : hex(C.dim), children: [' ' + label + ' ' + count + ' '] })] })
+  const kids = []
+  if (keys.includes('files') && settings.features.docs && v.fileLog) kids.push(seg('files', 'Files', v.fileLog.total, v.activityOpen === 'files'))
+  if (keys.includes('scripts') && settings.features.shells && v.cmdLog) kids.push(seg('scripts', 'Scripts', v.cmdLog.total, v.activityOpen === 'scripts'))
+  return kids.length > 0 ? [Box({ key: 'openers', flexDirection: 'row', columnGap: 1, children: kids })] : []
+}
+
+// An invisible button laid over a pill of the picture, at the cells the pill covers: a picture cannot be pressed, and a
+// press on these does what the pill says. The pill is a pixel shape and the cells a grid, so it covers the one or two
+// rows of cells it touches.
+export function hitButtons(Box, Text, Button, hits, firstRow) {
+  const out = []
+  for (const h of hits || []) {
+    const r0 = Math.floor(h.y / CH)
+    const r1 = Math.floor((h.y + CH - 2) / CH)
+    for (let r = r0; r <= r1; r++) {
+      out.push(
+        Box({
+          key: 'hit-' + h.key + '-' + r,
+          position: 'absolute',
+          top: firstRow + r,
+          left: Math.floor(h.x / CW),
+          children: [Button({ key: 'dashlight-list:seg:' + h.key + (r > r0 ? '+' : ''), plain: true, onPress: noop, children: [Text({ children: [' '.repeat(Math.max(1, Math.floor((h.x + h.w - 1) / CW) - Math.floor(h.x / CW) + 1))] })] })],
+        }),
+      )
+    }
+  }
+  return out
 }
 
 // A press on one of the shell lines, or on the scripts and files lists
 export async function onShellPress($, element) {
   if (typeof element !== 'string') return false
   if (element.startsWith('dashlight-list:seg:')) {
-    state.activitySeg = element.endsWith(':scripts') ? 'scripts' : 'files'
+    // a pill of the picture: open its list, or close it when it is the one open
+    const want = element.includes('scripts') ? 'scripts' : 'files'
+    state.activityOpen = state.activityOpen === want ? '' : want
     await touch($)
     return true
   }
@@ -2072,19 +2090,21 @@ export async function paneTree($, e) {
   // now, the agents the picture had no card for only once it is drawn (a second drawing, one row shorter each)
   const filesShown = activityShownFor(bodyRows)
   const filesCard = activityBox(Box, Text, Button, Link, v, cols, filesShown)
-  const fileLines = filesCard ? activityRows : 0 // its rule, its control and its lines (and what an opened command adds)
+  const fileLines = filesCard ? activityRows : 0 // its title and its lines (and what an opened command adds)
   const runningNoCard = (shown) => (settings.features.agents ? (v.agents || []).filter((a) => a.status === 'running' && !shown.includes(a.id)).slice(0, 3) : [])
   const avail0 = Math.max(5, Math.min(250, availBase - digest.length - fileLines))
   let avail = avail0
-  let frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) && activityFiles, noScripts: Boolean(filesCard) && activityScripts })
+  let frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) && v.activityOpen === 'files', noScripts: Boolean(filesCard) && v.activityOpen === 'scripts' })
   // a shorter picture may carry fewer cards: draw again until the rows reserved cover the agents it left out
+  // (and, the same way, a row for the files / scripts openers when a pill of theirs did not reach the picture)
+  const openerKeys = (f) => ['files', 'scripts'].filter((k) => (k === 'files' ? settings.features.docs && v.fileLog : settings.features.shells && v.cmdLog) && !f.hits.some((h) => h.key === k))
   let reserved = 0
   for (let pass = 0; pass < 3; pass++) {
-    const need = runningNoCard(frame.agentsShown).length
+    const need = runningNoCard(frame.agentsShown).length + (openerKeys(frame).length > 0 ? 1 : 0)
     if (need <= reserved) break
     reserved = need
     avail = Math.max(5, avail0 - reserved)
-    frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) && activityFiles, noScripts: Boolean(filesCard) && activityScripts })
+    frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) && v.activityOpen === 'files', noScripts: Boolean(filesCard) && v.activityOpen === 'scripts' })
   }
   const rasterRows = Math.max(1, frame.rows)
   view = { cols, rasterRows, avail }
@@ -2093,12 +2113,14 @@ export async function paneTree($, e) {
   if (needsAnimation(v, now)) startTimer($)
 
   // an agent the picture had no card for is written under it, so a running one is never out of sight
-  const agentLines = agentRows(Box, Text, runningNoCard(frame.agentsShown).slice(0, reserved))
-  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - agentLines.length - fileLines - 2)) : 0
+  const openers = openersRow(Box, Text, Button, v, openerKeys(frame))
+  const agentLines = agentRows(Box, Text, runningNoCard(frame.agentsShown).slice(0, Math.max(0, reserved - openers.length)))
+  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - agentLines.length - fileLines - openers.length - 2)) : 0
   const lines = room > 0 ? v.log.slice(-room) : []
+  const title = titleRow(Box, Text, v)
   return Box({
     flexDirection: 'column',
-    children: [...titleRow(Box, Text, v), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...digest, ...agentLines, ...(filesCard ? [filesCard] : []), ...shellLines, ...logLines(Box, Text, lines)],
+    children: [...title, Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...hitButtons(Box, Text, Button, frame.hits, title.length), ...digest, ...agentLines, ...openers, ...(filesCard ? [filesCard] : []), ...shellLines, ...logLines(Box, Text, lines)],
   })
 }
 

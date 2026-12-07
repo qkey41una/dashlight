@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, activityBox, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, activityBox, hitButtons, openersRow, onShellPress, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -931,9 +931,10 @@ test('with the band switched off, the engine draws its own', { options: { show_b
 
 test('when the count pills no longer fit on one line the card makes room for the second', async () => {
   applyOptions({})
-  const withCache = drawDeckImage(demoState(14), 14000, 50, 140, {}).rows
+  const bare = { ...demoState(14), fileLog: undefined, cmdLog: undefined } // (the files and scripts pills are two more)
+  const withCache = drawDeckImage(bare, 14000, 50, 140, {}).rows
   applyOptions({ show_cache: false })
-  const without = drawDeckImage(demoState(14), 14000, 50, 140, {}).rows
+  const without = drawDeckImage(bare, 14000, 50, 140, {}).rows
   applyOptions({})
   // five pills do not fit in 50 columns: one more row than four do
   expect(withCache).toBeGreaterThan(without)
@@ -1443,11 +1444,11 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '9f106f91:640x968',
-  'dark-64x44-end': 'b971ca57:640x968',
-  'light-64x40-run': '5676ae0f:640x880',
+  'dark-64x44-run': 'fd0efd08:640x968',
+  'dark-64x44-end': 'cb066c66:640x968',
+  'light-64x40-run': '124fca06:640x880',
   'dark-50x26-narrow': '410e9009:500x572',
-  'dark-64x40-empty': '89dc3918:640x880',
+  'dark-64x40-empty': '0d3e2291:640x880',
   'solid-64x30-run': '61c0af2f:640x660',
   // GOLDEN-END
 }
@@ -2621,7 +2622,7 @@ test('the activity list names each file, with its folder after it as a link, and
   setSession(fake$(), '/h/proj', '/h')
   await onFile(fake$(), '/h/proj/src/a.ts', 'write')
   await onDoc(fake$(), '/h/proj/CLAUDE.md', 'read')
-  const v = snapshot(NOW)
+  const v = { ...snapshot(NOW), activityOpen: 'files' }
   const link = (p: any) => ({ type: 'Link', props: p, children: p.children || p.label })
   const hrefs: string[] = []
   const box = activityBox(el('Box'), el('Text'), el('Button'), (p: any) => (hrefs.push(p.href), link(p)), v, 60)
@@ -2630,7 +2631,6 @@ test('the activity list names each file, with its folder after it as a link, and
   expect(text).toContain('~/proj/src')
   expect(hrefs).toContain('file:///h/proj/src')
   expect(flatNode(box)).toContain('Files')
-  expect(flatNode(box)).toContain('Scripts')
   expect(activityBox(el('Box'), el('Text'), el('Button'), undefined, { ...v, cmdLog: undefined }, 60)).toBe(null) // nothing to show it with: nothing made up
 })
 
@@ -2639,11 +2639,11 @@ test('a folder link encodes each segment, so a # or a space in a folder name doe
   setSession(fake$(), '/h/proj', '/h')
   await onFile(fake$(), '/h/proj#2/my notes/a.ts', 'read')
   const hrefs: string[] = []
-  activityBox(el('Box'), el('Text'), el('Button'), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.children }), snapshot(NOW), 60)
+  activityBox(el('Box'), el('Text'), el('Button'), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.children }), { ...snapshot(NOW), activityOpen: 'files' }, 60)
   expect(hrefs).toEqual(['file:///h/proj%232/my%20notes'])
 })
 
-test('files and scripts share one list: a control picks between them, and the height is the same either way', async () => {
+test('files and scripts open the same list from their pills, and the height is the same either way', async () => {
   resetDeck()
   const link = (p: any) => ({ type: 'Link', props: p, children: p.children })
   const sizes: number[] = []
@@ -2651,11 +2651,11 @@ test('files and scripts share one list: a control picks between them, and the he
     for (const paths of [[], ['/a/1.ts'], ['/a/1.ts', '/a/2.ts', '/a/3.ts', '/a/4.ts']]) {
       resetDeck()
       for (const p of paths) await onFile(fake$(), p, 'read')
-      const v = { ...snapshot(NOW), activitySeg: seg }
+      const v = { ...snapshot(NOW), activityOpen: seg }
       sizes.push(activityBox(el('Box'), el('Text'), el('Button'), link, v, 60).children.length)
     }
   }
-  expect(new Set(sizes).size).toBe(1) // the rule, the control and three rows, whatever the segment or the number of entries
+  expect(new Set(sizes).size).toBe(1) // the title and three rows, whatever the list or the number of entries
   // the picture leaves its own files and scripts cards out when this list is there
   const withCard = drawDeckImage(demoState(14), 14000, 64, 50, {}).img.data
   const without = drawDeckImage(demoState(14), 14000, 64, 50, { noDocs: true, noScripts: true }).img.data
@@ -2736,7 +2736,7 @@ test('an opened command adds its own lines under its row in the activity list, a
   await onToolStart($, { tool: 'Bash', command: 'npm test', tool_use_id: 'c1' })
   await onToolEnd($, { tool: 'Bash', command: 'npm test', tool_use_id: 'c1' }, { result: { stdout: 'a\nb\nc\n', stderr: '' } })
   const link = (p: any) => ({ type: 'Link', props: p, children: p.children })
-  const build = () => activityBox(el('Box'), el('Text'), el('Button'), link, { ...snapshot(NOW), activitySeg: 'scripts' }, 60).children.length
+  const build = () => activityBox(el('Box'), el('Text'), el('Button'), link, { ...snapshot(NOW), activityOpen: 'scripts' }, 60).children.length
   const folded = build()
   await toggleList($, 'cmd:c1')
   expect(build()).toBe(folded + 3) // its three output lines
@@ -2744,14 +2744,49 @@ test('an opened command adds its own lines under its row in the activity list, a
   expect(build()).toBe(folded)
 })
 
-test('the demo shows the same activity list a real session does, not a card of its own', async ($, on) => {
+test('the demo has the same pills for the files and scripts lists as a real session, and a press on one opens its list', async ($, on) => {
   const clock = mock.clock(on)
   on('command.register', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
   await $.command.run({ command: 'deck-demo', args: '' })
   await clock.advance(1000)
+  expect(await ui.find({ key: 'activity' })).toBeUndefined() // closed: the picture's own cards
+  const files = await ui.find({ key: 'dashlight-list:seg:files' })
+  const opener = await ui.find({ key: 'openers' })
+  expect([Boolean(files), Boolean(opener)]).toEqual([true, false])
+  await ui.press({ key: 'dashlight-list:seg:files' })
+  await clock.advance(1000)
   expect(await ui.find({ key: 'activity' })).toBeDefined()
-  expect(await ui.find({ key: 'dashlight-list:seg:files' })).toBeDefined()
   await ui.unmount()
+})
+
+test('the picture reports where the files and scripts pills are, and a button is laid over each', () => {
+  const v = demoState(14)
+  const out = drawDeckImage(v, 14000, 64, 44, {})
+  expect(out.hits.map((h: any) => h.key).sort()).toEqual(['files', 'scripts'])
+  for (const h of out.hits) {
+    expect(h.x).toBeGreaterThanOrEqual(0)
+    expect(h.x + h.w).toBeLessThanOrEqual(out.img.w)
+    expect(h.y).toBeLessThan(out.img.h)
+  }
+  const nodes = hitButtons(el('Box'), el('Text'), el('Button'), out.hits, 1)
+  expect(nodes.length).toBeGreaterThanOrEqual(2)
+  expect(nodes.every((n: any) => n.props.position === 'absolute' && n.props.top >= 1)).toBe(true)
+})
+
+test('a pill that did not reach the picture gets an opener line of its own, and a press on an open list\'s pill closes it', async () => {
+  resetDeck()
+  const v = { ...snapshot(NOW), fileLog: { total: 2, read: 2, write: 0, open: false, items: [], more: 0 }, cmdLog: { total: 3, failed: 0, open: false, items: [], more: 0 } }
+  const labels = (keys: string[]) => openersRow(el('Box'), el('Text'), el('Button'), v, keys).map(flatNode).join('|')
+  expect(labels(['scripts'])).toContain('Scripts 3')
+  expect(labels(['scripts'])).not.toContain('Files')
+  expect(labels([])).toBe('')
+  const $ = fake$()
+  await onShellPress($, 'dashlight-list:seg:files')
+  expect(snapshot(NOW).activityOpen).toBe('files')
+  await onShellPress($, 'dashlight-list:seg:files+') // the second row of the same pill
+  expect(snapshot(NOW).activityOpen).toBe('')
+  await onShellPress($, 'dashlight-list:seg:scripts')
+  expect(snapshot(NOW).activityOpen).toBe('scripts')
 })
