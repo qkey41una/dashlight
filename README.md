@@ -52,14 +52,16 @@ claude --plugin-dir /path/to/dashlight
 | `/deck-demo` | Plays a 34 second scripted run (marked demo), so you can see it move without a real session |
 | `/deck-info` | Says how wide the pane is and what it was drawn with, for when it looks too wide or too narrow |
 
+A new session opens the dashboard by itself, without taking the keyboard. Claude Code shows a pane a mod opens unasked only in a terminal at least 144 columns wide (110 once you have opened it yourself); in a narrower one, use `/deck`. When the pane sits above the prompt instead of beside it, it is a small box of text: the status line, the configured counts, the permission mode, what main and each agent are doing, and the scripts, files and agents lists, which open on a press.
+
 The pane asks for its width each time it opens (`pane_columns`, default 64). If you drag it to another width, yours wins; close and reopen `/deck` to apply a new setting.
 
 ## What it shows
 
-The dashboard is four cards, then the cast and the files.
+The dashboard is four cards, then the cast (advisor, main session, agents), then the files and the scripts side by side, then a short log.
 
 **Usage**
-- Context, and every plan limit the session reports (5 hour, 7 day), each as a gauge with the time until it resets. With no limits reported it says so instead of showing 0%.
+- Context, as one bar coloured by what fills it, with its legend under it; then every plan limit the session reports (5 hour, 7 day), each as a gauge with the time until it resets. With no limits reported it says so instead of showing 0%.
 - A forecast for the 5 hour limit: when it will run out at the pace of the last half hour. It shows in amber (`out 38m`) in place of the reset time, and only when that is sooner than the reset.
 - Trend lines for context and the 5 hour limit over the last hour, beside their gauges: off by default, `show_trends` turns them on. A compaction shows as a drop. They appear after about two minutes of observation.
 
@@ -71,7 +73,7 @@ The dashboard is four cards, then the cast and the files.
 - Permission checks, one cell each: green allowed by a rule, blue asked and approved, amber waiting for an answer, red denied. Only the model's own tool calls count.
 
 **Changes**
-- The files Claude changed (the newest three, in the order it first touched them), each with its lines added and removed, and the session's total.
+- In a git repository: what the working tree has changed, by anyone (lines added and removed, and three of the files). Outside one: the files Claude changed with Edit and Write this session.
 - The git state: the branch, how many files are changed, and how far it is ahead of or behind its upstream. Nothing is said about ahead and behind when there is no upstream.
 - In a short pane this whole card goes at once, so the docs card keeps its room.
 
@@ -91,7 +93,9 @@ The dashboard is four cards, then the cast and the files.
 **Agents and files**
 - The advisor, the main session and each subagent as cards. A card has a bright edge only while it is working; idle ones are faint. Each subagent card shows its cost estimate and how much of its context window it has used, from the engine's own list of agents.
 - When Claude stops to wait for you (a permission, your answer, a dialog), the main card turns amber and says `waiting for you` and what for, the band begins with it, and one message shows when the wait starts. It does not rest on the colour: the words are there too.
-- The files read or saved, newest first, any kind: a dot for what each is (rule, skill, CLAUDE.md, memory, other). Beside the scripts card, as two tiles, it shows the file names; with the full width to itself, the whole path. The log under the picture links each file read to its folder.
+- The files read or saved, newest first, any kind (a dot for what each is: rule, skill, CLAUDE.md, memory, other), beside the commands run (a dot for how each ended). The log under the picture links each file read to its folder.
+- A call is drawn while it happens: a beam of light runs from the main card to the files (a read or an edit), the scripts (a command), the advisor or an agent, and that card lights up. Idle, nothing joins the cards.
+- An agent Claude starts through a skill (such as a code review) has a card too, named for what it is.
 
 **One line above the prompt**
 - A band with model, context, limits, tools, cache, lines changed and session time, visible even when the pane is closed. It repeats what a status line such as claude-hud shows; turn off `show_band` (or the other status line) if you do not want both.
