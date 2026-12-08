@@ -146,6 +146,7 @@ export const settings = {
   detected: 'image', // what auto resolved to for this terminal
   fps: 10,
   paneColumns: 64, // how wide the dashboard asks the side pane to be
+  cellRatio: 2.55, // a terminal cell's height over its width: the picture is laid out for it
   alerts: { context: 85, limit: 90 }, // a toast when a figure crosses this percent; 0 turns it off
   features: { attention: true, agentUsage: true, files: true, shells: true, mode: true, breakdown: true, cost: true, receipt: true, gate: true, changes: true, band: true, cache: true, forecast: true, trends: true, session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
 }
@@ -175,6 +176,7 @@ export function applyOptions(options, claudeTheme) {
   settings.alerts.context = Number.isFinite(o.alert_context) ? Math.max(0, Math.min(100, Math.round(o.alert_context))) : 85
   settings.alerts.limit = Number.isFinite(o.alert_limit) ? Math.max(0, Math.min(100, Math.round(o.alert_limit))) : 90
   settings.paneColumns = Number.isFinite(o.pane_columns) ? Math.max(40, Math.min(120, Math.round(o.pane_columns))) : 64
+  settings.cellRatio = Number.isFinite(o.cell_ratio) ? Math.max(1.8, Math.min(3, o.cell_ratio)) : 2.55
 
   Object.assign(COLORS, PALETTES[settings.theme])
   for (const [option, slot] of Object.entries(COLOR_OPTIONS)) {

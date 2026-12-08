@@ -2811,3 +2811,23 @@ test('the two limit windows share a row where each keeps a usable bar, and take 
   expect(rowsAt(600)).toEqual([1, 1, 1]) // context, both limits, the legend
   expect(rowsAt(420)).toEqual([1, 2, 1])
 })
+
+test('the picture is given as many terminal rows as it really takes, by the cell ratio, so no blank band is left round it', async ($, on) => {
+  mock.clock(on)
+  resetDeck()
+  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
+  const image: any = await ui.find({ type: 'Image' })
+  const png = Uint8Array.from(atob(image.props.source.png), (c) => c.charCodeAt(0))
+  const view = new DataView(png.buffer)
+  const [w, h] = [view.getUint32(16), view.getUint32(20)]
+  // the box in cells, each 2.55 times as tall as wide, has the picture's own shape to within half a cell
+  const cellW = w / image.props.columns
+  expect(Math.abs(image.props.rows * cellW * 2.55 - h)).toBeLessThanOrEqual((cellW * 2.55) / 2 + 1)
+  await ui.unmount()
+})
+
+test('cell_ratio is kept between 1.8 and 3, and anything else falls back to 2.55', () => {
+  const got = [1, 5, 2.2, NaN, undefined].map((cell_ratio) => (applyOptions({ cell_ratio } as any), settings.cellRatio))
+  expect(got).toEqual([1.8, 3, 2.2, 2.55, 2.55])
+  applyOptions({})
+})

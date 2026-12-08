@@ -1660,10 +1660,16 @@ function stopTimer() {
   }
 }
 
+// `avail` and the answer's `rows` are terminal rows. The picture is laid out in rows of its own (2.2 times as tall as a
+// column is wide); where a terminal's cell is taller than that, a terminal row holds more than one of them, and giving
+// the picture box the same count as the picture would leave a blank band above and below it
+const cellFactor = () => settings.cellRatio / (CH / CW)
+
 function frameSource(v, now, cols, avail) {
-  const { img, rows, agentsShown } = drawDeckImage(v, now, cols, avail)
+  const k = cellFactor()
+  const { img, rows, agentsShown } = drawDeckImage(v, now, cols, Math.floor(avail * k))
   const png = encodePng(img.data, img.w, img.h)
-  return { source: { png: toBase64(png) }, rows, columns: Math.round(img.w / CW), agentsShown }
+  return { source: { png: toBase64(png) }, rows: Math.max(1, Math.min(avail, Math.round(rows / k))), columns: Math.round(img.w / CW), agentsShown }
 }
 
 function startTimer($) {
@@ -2095,7 +2101,8 @@ export async function paneTree($, e) {
   const availBase = bodyRows - textRowsWanted - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)
   // A short pane's picture is only the header, the gauges and the cast: what it has no room for goes under it as a
   // digest, whose rows come out of the picture's height, so the whole still fits the pane
-  const digest = availBase < STRIP_ROWS ? digestRows({ Box, Text }, v) : []
+  // (counted in the picture's own rows, as the picture decides it)
+  const digest = Math.floor(availBase * cellFactor()) < STRIP_ROWS ? digestRows({ Box, Text }, v) : []
   // the lines under the picture come out of its height, so the whole still fits the pane: the agents it had no card
   // for are only known once it is drawn (a second drawing, one row shorter each)
   const runningNoCard = (shown) => (settings.features.agents ? (v.agents || []).filter((a) => a.status === 'running' && !shown.includes(a.id)).slice(0, 3) : [])
@@ -2136,6 +2143,7 @@ export function layoutInfo() {
     'dashlight pane: ' + i.bodyColumns + ' columns x ' + i.bodyRows + ' rows, seated ' + i.placement + ', terminal ' + i.viewport,
     'drawn with the ' + i.renderer + ' renderer' + (i.pictureColumns ? ': picture ' + i.pictureColumns + ' columns x ' + i.pictureRows + ' rows' : ''),
     'asked for ' + settings.paneColumns + ' columns (pane_columns); the pane may give less',
+    'cell height / width taken as ' + settings.cellRatio + ' (cell_ratio)',
   ]
   return lines.join('\n')
 }

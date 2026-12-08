@@ -62,6 +62,14 @@
       "min": 40,
       "max": 120
     },
+    "cell_ratio": {
+      "type": "number",
+      "title": "Terminal cell height / width",
+      "description": "How tall one character cell is compared with its width (1.8 to 3). A blank band above and below the picture means it is too low; blank at its sides, too high",
+      "default": 2.55,
+      "min": 1.8,
+      "max": 3
+    },
     "show_session_name": {
       "type": "boolean",
       "title": "Show the session name",
