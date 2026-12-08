@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, activityBox, openersRow, onShellPress, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, activityBox, openersRow, safeElement, onShellPress, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -2794,4 +2794,37 @@ test('changes: in a repository the card takes what git says the working tree cha
   // a tool edit does not switch the card to another base: git's figures stand until git itself says otherwise
   await onToolEnd(fake$(), { tool: 'Edit', file_path: '/p/x.ts', tool_use_id: 'e1' }, { result: { filePath: '/p/x.ts', structuredPatch: [{ lines: ['+a', '-b'] }] } })
   expect(snapshot(1000).changes).toMatchObject({ added: 15, removed: 2, files: 5, fromGit: true })
+})
+
+test('a tab or another control character in a command or a path never reaches a Text: the engine would refuse the whole pane', async () => {
+  resetDeck()
+  const $ = fake$()
+  const command = 'grep -n "a\tb" x\r\nsecond\u0085line' + String.fromCharCode(0x2028) + 'end'
+  await onToolStart($, { tool: 'Bash', command, tool_use_id: 'c1' })
+  await onToolEnd($, { tool: 'Bash', command, tool_use_id: 'c1' }, { result: { stdout: 'a\tb\u009bc\n', stderr: '' } })
+  await onFile($, '/w/odd\tname.ts', 'read')
+  await toggleList($, 'sec:cmds')
+  await toggleList($, 'sec:files')
+  await toggleList($, 'cmd:c1')
+  const link = (p: any) => ({ type: 'Link', props: p, children: p.children || p.label })
+  const trees = ['files', 'scripts'].map((seg) => activityBox(el('Box'), el('Text'), el('Button'), link, { ...snapshot(NOW), activityOpen: seg }, 60))
+  const text = [...trees, listsTree(el('Box'), el('Text'), el('Button'), snapshot(NOW), link)].map(flatNode).join('')
+  const bad = [...text].filter((ch) => { const n = ch.codePointAt(0)!; return n < 32 || (n >= 127 && n <= 159) || n === 0x2028 || n === 0x2029 })
+  expect(bad).toEqual([])
+  expect(text).toContain('grep -n "a b" x')
+})
+
+test('every Text of the pane is built through one gate that leaves no control character, whatever the source', () => {
+  const odd = 'a' + String.fromCharCode(9) + 'b' + String.fromCharCode(10) + 'c' + String.fromCharCode(0x85) + 'd' + String.fromCharCode(0x2028) + 'e'
+  const bad = (s: string) => [...s].filter((ch) => { const n = ch.codePointAt(0)!; return n < 32 || (n >= 127 && n <= 159) || n === 0x2028 || n === 0x2029 })
+  const Text = safeElement(el('Text'))!
+  const Link = safeElement(el('Link'))!
+  expect(bad(flatNode(Text({ children: [odd, [odd]] })))).toEqual([])
+  expect(flatNode(Text({ children: [odd] }))).toBe('a b c d e')
+  expect(bad(Link({ href: 'file:///x', label: odd }).props.label)).toEqual([])
+  expect(safeElement(undefined)).toBeUndefined() // a surface with no Link stays without one
+  // the text version and the digest rows go through it too
+  const v = { ...demoState(14), docs: [{ name: odd, path: odd, type: 'doc', kind: 'read', count: 1 }] }
+  const rows = [...textRows({ Box: el('Box'), Text }, v, 14000), ...digestRows({ Box: el('Box'), Text }, v)]
+  expect(bad(rows.map(flatNode).join(''))).toEqual([])
 })

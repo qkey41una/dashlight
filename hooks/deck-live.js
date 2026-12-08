@@ -132,6 +132,19 @@ export function redact(text) {
   )
 }
 
+// The engine refuses a tree whose Text holds a control character (a tab in a command is enough), and a refused tree
+// leaves the pane on its last frame, where the buttons seem dead. This one keeps line breaks, for commands that are
+// split into lines afterwards; safeElement below is what guarantees none reaches the screen.
+export function printable(text) {
+  return String(text).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+}
+
+// The one gate every Text and Link of the pane and the band is built through, so that no source (a file name, a task, a
+// log line, a session name) can slip a control character in: line breaks too, as each is one line by then.
+const oneLine = (c) => (typeof c === 'string' ? c.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ') : Array.isArray(c) ? c.map(oneLine) : c)
+export const safeElement = (Element) =>
+  Element && ((props) => Element({ ...props, ...(props.children !== undefined ? { children: oneLine(props.children) } : {}), ...(typeof props.label === 'string' ? { label: oneLine(props.label) } : {}) }))
+
 function clean(text, max) {
   // Only the start can be shown, so only the start is read: a pasted megabyte costs no more than a line
   const one = redact(String(text || '').slice(0, Math.max(2000, max * 8))).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
@@ -973,8 +986,8 @@ function agentLogView(st) {
     status: a.status,
     steps: a.steps,
     open: st.listOpen.has('agent:' + a.id),
-    cmds: (a.cmds || []).slice().reverse().slice(0, 5).map((c) => (c.status === 'running' && a.status !== 'running' ? { ...c, status: 'failed' } : c)),
-    files: (a.files || []).slice().reverse().slice(0, 5),
+    cmds: (a.cmds || []).slice().reverse().slice(0, 5).map((c) => ({ ...c, command: printable(c.command), status: c.status === 'running' && a.status !== 'running' ? 'failed' : c.status })),
+    files: (a.files || []).slice().reverse().slice(0, 5).map((f) => ({ ...f, path: printable(f.path) })),
   }))
   return { total: items.length, running: items.filter((i) => i.status === 'running').length, open: st.listOpen.has('sec:agents'), items }
 }
@@ -983,11 +996,11 @@ function cmdsView(st, now) {
   const newest = st.cmds.slice().reverse()
   const items = newest.slice(0, LIST_SHOWN).map((c) => ({
     key: 'cmd:' + c.id,
-    command: c.command,
+    command: printable(c.command),
     status: c.status,
     ranMs: c.timed && c.endedAt !== null ? Math.max(0, c.endedAt - c.at) : null, // a replayed one has no true duration
     open: st.listOpen.has('cmd:' + c.id),
-    out: c.out,
+    out: c.out.map(printable),
   }))
   return { total: st.cmds.length, failed: st.cmds.filter((c) => c.status === 'failed').length, open: st.listOpen.has('sec:cmds'), items, more: Math.max(0, st.cmds.length - items.length) }
 }
@@ -1877,7 +1890,7 @@ export function listsTree(Box, Text, Button, v, Link) {
             children: [
               Text({ color: hex(C.dim), children: ['  ' + (it.open ? '\u25be ' : '\u25b8 ')] }),
               Text({ color: hex(w ? C.green : C.dim), children: [(w ? 'saved ' : 'read  ')] }),
-              Text({ wrap: 'truncate-start', children: [it.path] }),
+              Text({ wrap: 'truncate-start', children: [printable(it.path)] }),
               Text({ color: hex(C.dim), children: [it.count > 1 ? '  x' + it.count : ''] }),
             ],
           }),
@@ -1885,7 +1898,7 @@ export function listsTree(Box, Text, Button, v, Link) {
         if (it.open) {
           const tail = '  \u00b7  last ' + clock(it.at) + ' \u00b7 ' + it.count + (it.count === 1 ? ' time' : ' times')
           // the path opens its folder on Cmd+click, where the terminal supports links
-          out.push(Text({ key: 'file-' + it.key, color: hex(C.dim), children: Link ? ['      ', Link({ href: folderHref(it.path), label: homePath(it.path) }), tail] : ['      ' + it.path + tail] }))
+          out.push(Text({ key: 'file-' + it.key, color: hex(C.dim), children: Link ? ['      ', Link({ href: folderHref(it.path), label: printable(homePath(it.path)) }), tail] : ['      ' + printable(it.path) + tail] }))
         }
       }
       if (fl.more > 0) out.push(Text({ key: 'file-more', color: hex(C.dim), children: ['  +' + fl.more + ' earlier'] }))
@@ -1930,8 +1943,8 @@ export function activityBox(Box, Text, Button, Link, v, cols, shown = ACTIVITY_S
         rows.push(Text({ key: 'ac-' + i, color: hex(C.dim), children: [i === 0 && files.total === 0 ? 'No files read yet' : ' '] }))
         continue
       }
-      const name = it.path.split('/').filter((p) => p !== '').pop() || it.path
-      const dir = homePath(it.path.replace(/\/[^/]*$/, '') || '/')
+      const name = printable(it.path.split('/').filter((p) => p !== '').pop() || it.path)
+      const dir = printable(homePath(it.path.replace(/\/[^/]*$/, '') || '/'))
       const w = it.kind === 'write'
       // the file's own name first and strong, the folder after it and fainter: what it is, then where it is
       rows.push(
@@ -2077,7 +2090,10 @@ export function compactRows(Box, Text, v, cols) {
 }
 
 export async function paneTree($, e) {
-  const { Box, Text, Image, Button, Link } = $.ui.resolve(e)
+  const ui = $.ui.resolve(e)
+  const { Box, Image, Button } = ui
+  const Text = safeElement(ui.Text)
+  const Link = safeElement(ui.Link)
   // Two columns narrower than the pane body, so the right edge is never clipped
   const cols = Math.max(40, Math.min(200, e.props.bodyColumns - 2))
   const bodyRows = Math.max(6, e.props.scroll.bodyRows)
@@ -2263,7 +2279,9 @@ export function setInlineOpen($, open) {
 
 export async function bandTree($, e) {
   if (!settings.features.band || e.props.hasSurvey || e.props.maxRows < 1 || inlineOpen) return null
-  const { Box, Text, Button } = $.ui.resolve(e)
+  const ui = $.ui.resolve(e)
+  const { Box, Button } = ui
+  const Text = safeElement(ui.Text)
   const now = await $.clock.now()
   const cols = Math.max(20, e.props.bodyColumns - 1)
   const v = viewOf(state, now)
