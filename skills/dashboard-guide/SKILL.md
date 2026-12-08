@@ -32,7 +32,7 @@ The session name is read from the transcript (a `/rename` or `--name` name, else
 
 Options are under the plugin's name in `/config`:
 
-- `theme` (auto, dark, light), `background` (transparent, solid), `renderer` (auto, image, text), `fps`, `pane_columns` (how wide the side pane asks to be, default 64; drag the pane edge to change it for one session).
+- `theme` (auto, dark, light), `background` (transparent, solid), `renderer` (auto, image, text), `fps`, `pane_columns` (how wide the side pane asks to be, default 64; drag the pane edge to change it for one session), `cell_ratio` (a terminal cell's height over its width, default 2.55).
 - One switch per part: session name, band, banner, limits, forecast, config counts, cache, tools, todos, git, advisor, agents, docs, trends, receipt, gate, changes, log.
 - `alert_context` and `alert_limit`: percent at which a message shows once (0 = off).
 - Six colour overrides, each a six digit hex such as `#d97757`. A value that is not six hex digits is ignored.
@@ -45,4 +45,4 @@ Change a setting only when the user asks. A change applies in a new session, or 
 2. If the background shows a dark box instead of the terminal, set `background` to `solid` and report it: the terminal may not honour a picture's transparency.
 3. Numbers for CLAUDE.md, rules, MCP and hooks count the session's own folder, not the git root, exactly as claude-hud does.
 4. Only the main loop's tool calls are counted. A subagent's calls show on its own card.
-5. The picture assumes character cells about 10 by 22 pixels; on a terminal with a different cell shape it stretches slightly.
+5. The picture is fitted to the terminal's cell shape by `cell_ratio` (height over width, default 2.55; `/deck-info` shows it). A blank band above and below the picture: raise it. Blank at the sides: lower it.

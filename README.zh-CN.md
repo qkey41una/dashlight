@@ -112,6 +112,7 @@ claude --plugin-dir /path/to/dashlight
 | `renderer` | `auto` | `image`、`text` 或 `auto`。图片需要能显示图片的终端（Ghostty、kitty、WezTerm）；其他终端、tmux 和 ssh 下 `auto` 会用文字版 |
 | `fps` | `10` | 有任务运行时每秒重绘次数 |
 | `pane_columns` | `64` | 侧边面板请求的宽度（40 到 120） |
+| `cell_ratio` | `2.55` | 终端一个字符格的高宽比（1.8 到 3）。图上下有空白就调大，左右有空白就调小 |
 | `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_shells` `show_mode` `show_attention` `show_agent_usage` `show_files` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | 全部开启 | 每个部分一个开关 |
 | `alert_context` | `85` | 上下文达到多少百分比时提醒一次；`0` 为关闭 |
 | `alert_limit` | `90` | 套餐额度同上 |
