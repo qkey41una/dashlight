@@ -144,7 +144,7 @@ export const settings = {
   panelAlpha: 0.55, // how solid the cards are over a transparent background
   renderer: 'auto', // auto, image or text
   detected: 'image', // what auto resolved to for this terminal
-  fps: 10,
+  fps: 20,
   paneColumns: 64, // how wide the dashboard asks the side pane to be
   cellRatio: 2.55, // a terminal cell's height over its width: the picture is laid out for it
   alerts: { context: 85, limit: 90 }, // a toast when a figure crosses this percent; 0 turns it off
@@ -172,7 +172,7 @@ export function applyOptions(options, claudeTheme) {
   settings.panelAlpha = settings.background === 'solid' ? 1 : 0.55
   settings.renderer = o.renderer === 'image' || o.renderer === 'text' ? o.renderer : 'auto'
   // Anything not given goes back to its default, so applying options twice gives the same result
-  settings.fps = Number.isFinite(o.fps) ? Math.max(1, Math.min(30, o.fps)) : 10
+  settings.fps = Number.isFinite(o.fps) ? Math.max(1, Math.min(30, o.fps)) : 20
   settings.alerts.context = Number.isFinite(o.alert_context) ? Math.max(0, Math.min(100, Math.round(o.alert_context))) : 85
   settings.alerts.limit = Number.isFinite(o.alert_limit) ? Math.max(0, Math.min(100, Math.round(o.alert_limit))) : 90
   settings.paneColumns = Number.isFinite(o.pane_columns) ? Math.max(40, Math.min(120, Math.round(o.pane_columns))) : 64

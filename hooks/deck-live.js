@@ -1,7 +1,7 @@
 // The live agent dashboard: keeps the session's state, updates it from real events, turns it into
 // the plain "view" the picture draws (the demo builds the same view), and builds the pane.
 // Every function that takes `$` only reads or draws; none changes what a tool, turn or agent does.
-import { drawDeckImage, STRIP_ROWS, cachePill, shortSpan, modeText, modeColor, sinceText } from './deck-img.js'
+import { drawDeckImage, beamStrip, STRIP_ROWS, cachePill, shortSpan, modeText, modeColor, sinceText } from './deck-img.js'
 import { textRows, digestRows } from './deck-text.js'
 import { COLORS, settings, hex } from './settings.js'
 import { demoState, DEMO_SECONDS } from './deck-demo.js'
@@ -21,7 +21,7 @@ const LIMIT_LABEL = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend' }
 let state = freshState()
 let demoStart = null
 let timer = null
-let view = { cols: 0, rasterRows: 0, avail: 0 }
+let view = { cols: 0, rasterRows: 0, avail: 0, fullAt: 0, key: '', strips: null }
 let lastEventAt = 0
 let busy = false
 let slowTimer = null
@@ -1039,7 +1039,7 @@ function fileLogView(st) {
 
 // What the main loop is using right now: the files (read, searched, written) or a command. Kept lit a moment after it
 // ends, since a read is over before a frame could show it
-const CALL_LINGER_MS = 1500
+const CALL_LINGER_MS = 2000
 const CALL_KIND = { Read: 'files', Grep: 'files', Glob: 'files', Edit: 'files', Write: 'files', MultiEdit: 'files', NotebookEdit: 'files', Bash: 'scripts' }
 function noteCall(e, now) {
   if (e.agentId === undefined && CALL_KIND[e.tool]) state.called[CALL_KIND[e.tool]] = now
@@ -1668,12 +1668,40 @@ function stopTimer() {
 // the picture box the same count as the picture would leave a blank band above and below it
 const cellFactor = () => settings.cellRatio / (CH / CW)
 
+// The columns [x0, x0 + w) of a picture, as a picture of their own
+function slice(img, x0, w) {
+  const data = new Uint8Array(w * img.h * 4)
+  for (let y = 0; y < img.h; y++) data.set(img.data.subarray((y * img.w + x0) * 4, (y * img.w + x0 + w) * 4), y * w * 4)
+  return { w, h: img.h, data }
+}
+const pngOf = (img) => ({ png: toBase64(encodePng(img.data, img.w, img.h)) })
+
+// The picture in three: the cards in the middle, and a column on each side where the lines of the calls run. Drawing the
+// whole picture takes about half a second where a mod runs; a strip a column wide takes a few milliseconds, so the
+// light in it can move smoothly while the middle is drawn only when what it shows has changed
 function frameSource(v, now, cols, avail) {
   const k = cellFactor()
-  const { img, rows, agentsShown } = drawDeckImage(v, now, cols, Math.floor(avail * k))
-  const png = encodePng(img.data, img.w, img.h)
-  return { source: { png: toBase64(png) }, rows: Math.max(1, Math.min(avail, Math.round(rows / k))), columns: Math.round(img.w / CW), agentsShown }
+  const { img, rows, agentsShown, beams } = drawDeckImage(v, now, cols, Math.floor(avail * k), { split: true })
+  const total = Math.round(img.w / CW)
+  const strips = { left: slice(img, 0, CW), right: slice(img, img.w - CW, CW), rightX: img.w - CW, lines: beams }
+  return {
+    source: pngOf(slice(img, CW, img.w - 2 * CW)),
+    ...stripSources(strips, now),
+    strips,
+    // rounded up: a box shorter than the picture's shape would shrink each of the three sideways and open gaps between
+    // them (it never passes `avail`, the picture having been drawn from floor(avail * k) rows)
+    rows: Math.max(1, Math.min(avail, Math.ceil(rows / k))),
+    columns: total - 2,
+    total,
+    agentsShown,
+  }
 }
+const stripSources = (s, now) => ({ left: pngOf(beamStrip(s.left, s.lines, 'left', 0, now)), right: pngOf(beamStrip(s.right, s.lines, 'right', s.rightX, now)) })
+
+// What is being used just now: when this changes, the middle picture has to be drawn again
+const callsKey = (v) => JSON.stringify([v.calls, v.advisor.status, v.agents.filter((a) => a.status === 'running').map((a) => a.id)])
+const FULL_REDRAW_MS = 3000
+const STILL_REDRAW_MS = 1000
 
 function startTimer($) {
   if (timer !== null) return
@@ -1696,13 +1724,37 @@ function startTimer($) {
         stopTimer()
         return
       }
-      const frame = frameSource(v, now, view.cols, view.avail)
-      if (frame.rows !== view.rasterRows) {
-        // The picture changed height: a full redraw, not a repaint
+      // The demo changes with the clock, so it is drawn whole each time. A session is drawn whole every few seconds (the
+      // spinners and the spans) and when what is in use changes; in between only the two strips are painted
+      let res = null
+      const key = callsKey(v)
+      // With no line in the strips what moves is in the picture itself (the pulse of a wait, the two-column layout's
+      // links): that is drawn every second
+      const every = view.strips && view.strips.lines.length > 0 ? FULL_REDRAW_MS : STILL_REDRAW_MS
+      if (demoStart !== null || now - view.fullAt >= every) {
+        const frame = frameSource(v, now, view.cols, view.avail)
+        if (frame.rows !== view.rasterRows) {
+          // The picture changed height: a full redraw, not a repaint
+          quiet($.ui.invalidate('ui.render'))
+          return
+        }
+        view.strips = frame.strips
+        view.fullAt = now
+        view.key = key
+        res = await $.ui.blit({ requestId: DECK_PANE, key: 'deck', source: frame.source })
+        if (!res || !res.deny) {
+          await $.ui.blit({ requestId: DECK_PANE, key: 'beam-l', source: frame.left })
+          await $.ui.blit({ requestId: DECK_PANE, key: 'beam-r', source: frame.right })
+        }
+      } else if (key !== view.key) {
+        view.key = key
+        view.strips = null // the lines it holds are of calls that are over
         quiet($.ui.invalidate('ui.render'))
-        return
+      } else if (view.strips && view.strips.lines.length > 0) {
+        const s = stripSources(view.strips, now)
+        res = await $.ui.blit({ requestId: DECK_PANE, key: 'beam-l', source: s.left })
+        if (!res || !res.deny) res = await $.ui.blit({ requestId: DECK_PANE, key: 'beam-r', source: s.right })
       }
-      const res = await $.ui.blit({ requestId: DECK_PANE, key: 'deck', source: frame.source })
       if (res && res.deny) {
         // The pane is gone: nothing to paint, and a demo has nobody to play to
         demoStart = null
@@ -2126,8 +2178,8 @@ export async function paneTree($, e) {
     frame = frameSource(v, now, cols, avail)
   }
   const rasterRows = Math.max(1, frame.rows)
-  view = { cols, rasterRows, avail }
-  lastLayout.pictureColumns = frame.columns
+  view = { cols, rasterRows, avail, fullAt: now, key: callsKey(v), strips: frame.strips }
+  lastLayout.pictureColumns = frame.total
   lastLayout.pictureRows = rasterRows
   if (needsAnimation(v, now)) startTimer($)
 
@@ -2138,8 +2190,14 @@ export async function paneTree($, e) {
   // The picture sits one column in and keeps a margin of one column inside it, so its cards start two columns in and end
   // two columns before the edge: the text above and under it is set on the same two lines
   // (as wide as the picture, not the pane: a pane dragged wider than the picture grows would leave the two apart)
-  const inset = (key, children) => (children.length > 0 ? [Box({ key, flexDirection: 'column', width: frame.columns + 2, paddingLeft: 2, paddingRight: 2, children })] : [])
-  const picture = Box({ key: 'picture', paddingLeft: 1, children: [Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' })] })
+  const inset = (key, children) => (children.length > 0 ? [Box({ key, flexDirection: 'column', width: frame.total + 2, paddingLeft: 2, paddingRight: 2, children })] : [])
+  const strip = (key, source) => Image({ key, source, columns: 1, rows: rasterRows, alt: ' ' })
+  const picture = Box({
+    key: 'picture',
+    flexDirection: 'row',
+    paddingLeft: 1,
+    children: [strip('beam-l', frame.left), Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), strip('beam-r', frame.right)],
+  })
   return Box({
     flexDirection: 'column',
     children: [...inset('above', titleRow(Box, Text, v)), picture, ...inset('below', [...digest, ...agentLines, ...shellLines, ...logLines(Box, Text, lines, Link)])],

@@ -98,7 +98,7 @@ import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolS
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
-import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan, money, modeText, gateShape, INSET_X, INSET_Y, H_ROWS3, H_AGENT, sinceText } from '../hooks/deck-img.js'
+import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan, money, modeText, gateShape, INSET_X, INSET_Y, H_ROWS3, H_AGENT, sinceText, beamStrip } from '../hooks/deck-img.js'
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
@@ -610,7 +610,7 @@ test('the pane width setting is kept between 40 and 120, and defaults to 64', as
   expect(settings.paneColumns).toBe(40)
   applyOptions({})
   expect(settings.paneColumns).toBe(64)
-  expect(settings.fps).toBe(10)
+  expect(settings.fps).toBe(20)
 })
 
 test('the dashboard asks for the pane width the user set', { options: { pane_columns: 72 } }, async ($, on) => {
@@ -1447,12 +1447,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': 'd948e34e:640x968',
+  'dark-64x44-run': '45fdb8d1:640x968',
   'dark-64x44-end': '5fd7fa70:640x968',
-  'light-64x40-run': '31292df6:640x836',
-  'dark-50x26-narrow': '678f8fc6:500x572',
+  'light-64x40-run': '74fd95f1:640x836',
+  'dark-50x26-narrow': '3a757f98:500x572',
   'dark-64x40-empty': 'e900618b:640x814',
-  'solid-64x30-run': '1384292d:640x660',
+  'solid-64x30-run': '94ad4291:640x660',
   // GOLDEN-END
 }
 
@@ -1928,7 +1928,7 @@ test('review fixes: a short pane reports the rows it drew, redirects are told ap
   expect(redact('{"password": "hunter2", "x": 1}')).toBe('{"password": ***, "x": 1}')
   expect(redact('max_tokens=4096')).toBe('max_tokens=4096')
   applyOptions({ fps: NaN, alert_context: NaN, alert_limit: NaN, pane_columns: NaN } as any)
-  expect([settings.fps, settings.alerts.context, settings.alerts.limit, settings.paneColumns]).toEqual([10, 85, 90, 64])
+  expect([settings.fps, settings.alerts.context, settings.alerts.limit, settings.paneColumns]).toEqual([20, 85, 90, 64])
   applyOptions({})
 })
 
@@ -2818,7 +2818,9 @@ test('the picture is given as many terminal rows as it really takes, by the cell
   const [w, h] = [view.getUint32(16), view.getUint32(20)]
   // the box in cells, each 2.55 times as tall as wide, has the picture's own shape to within half a cell
   const cellW = w / image.props.columns
-  expect(Math.abs(image.props.rows * cellW * 2.55 - h)).toBeLessThanOrEqual((cellW * 2.55) / 2 + 1)
+  const spare = image.props.rows * cellW * 2.55 - h
+  expect(spare).toBeGreaterThanOrEqual(-1) // never shorter than the picture's shape
+  expect(spare).toBeLessThanOrEqual(cellW * 2.55)
   await ui.unmount()
 })
 
@@ -2894,4 +2896,35 @@ test('an agent that is waiting says so, and every running agent says since when'
   await refreshAgents($)
   expect(snapshot(NOW).agents[0].waiting).toBe(false)
   expect(sinceText(500)).toBe('') // not a real date: nothing claimed
+})
+
+test('the pane draws the picture in three, and while a call runs only the two strips are repainted', async ($, on) => {
+  const clock = mock.clock(on)
+  resetDeck()
+  const blits: string[] = []
+  on('ui.blit', ($: any, e: any) => (blits.push(e.key), { value: {} }))
+  on('tool.call', () => ({ result: 'x' }))
+  // a narrow pane: the one-column layout, whose calls run in the margins
+  const ui = await $.ui.mount({ ...DECK, props: { ...DECK.props, bodyColumns: 64 }, surface: 'terminal' })
+  for (const key of ['beam-l', 'deck', 'beam-r']) expect(await ui.find({ key })).toBeDefined()
+  await $.tool.call({ tool: 'Read', file_path: '/w/a.ts', tool_use_id: 'r1' })
+  await ui.find({ key: 'deck' }) // the redraw the call asked for, which notes its line
+  await clock.advance(400)
+  expect(blits).toContain('beam-l')
+  expect(blits).not.toContain('deck')
+  await ui.unmount()
+})
+
+test('a call\'s line starts at the middle of the main card\'s side and ends at the middle of the card it uses', () => {
+  const base = demoState(8)
+  const idle = { ...base, main: { status: 'driving', task: 'x', doneAt: 0 }, agents: [], advisor: { ...base.advisor, status: 'idle' }, attention: null, calls: { files: true, scripts: false } }
+  const split = drawDeckImage(idle, 8000, 62, 38, { split: true })
+  expect(split.beams).toHaveLength(1)
+  const [from, to] = [split.beams[0].pts[0], split.beams[0].pts[split.beams[0].pts.length - 1]]
+  expect([from[0], to[0]]).toEqual([7, 7]) // both just off the cards' left edge, inside the margin
+  // the strip carries the line; the same moment drawn in one picture has it too
+  const strip = beamStrip({ w: 10, h: split.img.h, data: new Uint8Array(10 * split.img.h * 4) }, split.beams, 'left', 0, 8000)
+  expect(strip.data.some((x: number) => x !== 0)).toBe(true)
+  const other = beamStrip({ w: 10, h: split.img.h, data: new Uint8Array(10 * split.img.h * 4) }, split.beams, 'right', 610, 8000)
+  expect(other.data.every((x: number) => x === 0)).toBe(true)
 })

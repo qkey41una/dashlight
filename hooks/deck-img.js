@@ -1180,23 +1180,41 @@ function glint(img, p, head, len, color, rad) {
   }
 }
 
-// A call, drawn while it happens, as an animated beam: a faint solid line from the main card's side into the card being
-// used, and a stretch of light sweeping along it that way. `side` is the margin it takes.
-function callLink(img, from, to, side, color, now) {
-  const right = side === 'right'
-  const sx = right ? from.x + from.w : from.x
-  const gx = right ? sx + SIDE / 2 : sx - SIDE / 2
-  const sy = from.y + Math.floor(from.h / 2)
-  const ex = right ? to.x + to.w : to.x
-  const ty = to.y + Math.min(Math.floor(to.h / 2), INSET_Y + Math.floor(CH / 2))
-  const pts = beamPath(sx, sy, gx, ty, ex, 6)
+// A call, drawn while it happens, as an animated beam: a faint solid line from the middle of the main card's side into
+// the middle of the side of the card being used, and a stretch of light sweeping along it that way
+function paintBeam(img, pts, color, now) {
   const p = pathInfo(pts)
   for (let i = 1; i < pts.length; i++) strokeLine(img, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], color, 0.28, 1.4)
   const head = (((now / 1000) * 0.95) % 1) * (p.total + 80)
   glint(img, p, head, 80, color, 2.6)
   glint(img, p, head - 22, 30, mixColor(color, 0xffffff, 0.55), 1.4)
+  const [sx, sy] = pts[0]
+  const [ex, ey] = pts[pts.length - 1]
   disc(img, sx, sy, 2.6, color, 0.9)
-  disc(img, ex, ty, 2.6, color, 0.9, head > p.total ? 8 : 0, 0.5)
+  disc(img, ex, ey, 2.6, color, 0.9, head > p.total ? 8 : 0, 0.5)
+}
+
+// `side` is the margin the line takes. With the pane splitting the picture, the line is only noted: it moves in a strip
+// of its own, which is cheap enough to repaint many times a second while the picture beside it is not
+function callLink(img, from, to, side, color, now) {
+  const right = side === 'right'
+  // the ends stand a little off the cards, so their dots are whole inside the margin
+  const off = right ? 3 : -3
+  const edge = right ? from.x + from.w : from.x
+  const sx = edge + off
+  const gx = right ? edge + SIDE - 2 : edge - SIDE + 2
+  const ex = (right ? to.x + to.w : to.x) + off
+  const pts = beamPath(sx, from.y + Math.floor(from.h / 2), gx, to.y + Math.floor(to.h / 2), ex, 6)
+  if (beams) beams.push({ side, pts, color })
+  else paintBeam(img, pts, color, now)
+}
+
+// One of the two margin strips at a moment: the margin as the picture left it, with the lines that run in it. `x0` is
+// where the strip starts in the picture
+export function beamStrip(base, lines, side, x0, now) {
+  const img = { w: base.w, h: base.h, data: base.data.slice() }
+  for (const b of lines) if (b.side === side) paintBeam(img, b.pts.map(([x, y]) => [x - x0, y]), b.color, now)
+  return img
 }
 
 // An agent in one line, when there is no room for its card: the dot, its name, and what it is doing now. With no
@@ -1266,10 +1284,13 @@ function crop(img, rows) {
 
 // The ids of the agents the last picture drew a card or a line for: the pane writes the others as text under it
 let shownAgents = []
+// The calls' lines, when the pane draws them in strips of their own (else null, and they go into the picture)
+let beams = null
 const docsOn = () => settings.features.docs
 
 export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   shownAgents = []
+  beams = opts && opts.split ? [] : null
   frameNow = now
   const cols = Math.min(MAX_COLS, Math.max(30, colsIn))
   const rows = Math.min(MAX_ROWS, Math.max(6, rowsIn))
@@ -1289,7 +1310,7 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   if (strip) {
     // never more rows than the pane has: the picture is cropped to them, and the count must say so
     const used = Math.min(rows, Math.ceil(stripLines(img, view, now, cols, rows, y))) // whole rows: the top gap is not one
-    return { img: crop(img, used), rows: used, agentsShown: shownAgents }
+    return { img: crop(img, used), rows: used, agentsShown: shownAgents, beams: beams || [] }
   }
 
   // A big banner only when there is plenty of height to spare
@@ -1321,7 +1342,7 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   const usedAll = used
   const total = opts && opts.log ? Math.min(rows, usedAll + 8) : usedAll
   if (opts && opts.log) previewLog(img, usedAll * CH + 4, view)
-  return { img: crop(img, total), rows: total, agentsShown: shownAgents }
+  return { img: crop(img, total), rows: total, agentsShown: shownAgents, beams: beams || [] }
 }
 
 // wide: advisor and docs on the left, main and the agents on the right
