@@ -1003,10 +1003,10 @@ test('readings come in every 20 seconds at most, a jump comes in at once, and th
 })
 
 test('the trend lines sit on the bars: no row of their own, nothing to drop in a short pane, and a switch removes them', async () => {
-  applyOptions({})
-  const on = drawDeckImage(demoState(14), 14000, 50, 60, {})
+  applyOptions({ show_trends: true })
+  const on = drawDeckImage(demoState(14), 14000, 62, 60, {})
   applyOptions({ show_trends: false })
-  const off = drawDeckImage(demoState(14), 14000, 50, 60, {})
+  const off = drawDeckImage(demoState(14), 14000, 62, 60, {})
   applyOptions({})
   // the same height either way: the lines cost no row, so a short pane cannot lose them
   expect(on.rows).toBe(off.rows)
@@ -1018,10 +1018,11 @@ test('the trend lines sit on the bars: no row of their own, nothing to drop in a
   expect(diff).toBeGreaterThan(500)
   // squeezed hard, the picture still fits the pane
   expect(drawDeckImage(demoState(14), 14000, 50, 17, {}).rows).toBeLessThanOrEqual(17)
+  applyOptions({})
 })
 
 test('the text version draws the trend as block characters, and respects the switch', async () => {
-  applyOptions({})
+  applyOptions({ show_trends: true })
   const el = (type: string) => (props: any) => ({ type, props, children: props.children })
   const els = { Box: el('Box'), Text: el('Text') }
   const flat = (node: any): string => (Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' ? flat(node.children) : String(node ?? ''))
@@ -1029,6 +1030,7 @@ test('the text version draws the trend as block characters, and respects the swi
   expect(/ctx [\u2581-\u2588]{6,}/.test(text)).toBe(true)
   applyOptions({ show_trends: false })
   expect(/ctx [\u2581-\u2588]{6,}/.test(textRows(els, demoState(14), 14000).map(flat).join('\n'))).toBe(false)
+  applyOptions({})
   applyOptions({})
 })
 
@@ -1445,12 +1447,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '4934164f:640x968',
-  'dark-64x44-end': 'e844ccfe:640x968',
-  'light-64x40-run': 'd6e866fc:640x814',
-  'dark-50x26-narrow': '9d4be132:500x572',
-  'dark-64x40-empty': 'b427f257:640x814',
-  'solid-64x30-run': '5b7614d6:640x660',
+  'dark-64x44-run': 'd948e34e:640x968',
+  'dark-64x44-end': '5fd7fa70:640x968',
+  'light-64x40-run': '31292df6:640x836',
+  'dark-50x26-narrow': '678f8fc6:500x572',
+  'dark-64x40-empty': 'e900618b:640x814',
+  'solid-64x30-run': '1384292d:640x660',
   // GOLDEN-END
 }
 
@@ -1602,8 +1604,8 @@ test('the window row stays put at every pane height, whether or not a tool is ru
       const v = demoState(14)
       v.tools.running = running ? [{ name: 'Edit', detail: 'a.ts' }] : []
       const plan = hudPlan(v, 14000, 468, ['usage', 'activity', 'setup'], budget)
-      // the context bar (what fills it), the two limit windows on one row, and the legend: three rows at any height
-      return plan.some((c: any) => c.group === 'usage' && c.rows.length === 3)
+      // the context bar, what fills it, and the two limit windows: four rows at any height
+      return plan.some((c: any) => c.group === 'usage' && c.rows.length === 4)
     })
     expect(seen, 'budget ' + budget).toEqual([true, true])
   }
@@ -2806,12 +2808,6 @@ test('a read stays lit for a moment after it ends, long enough to be seen, then 
   expect(snapshot(1000 + 100).calls.scripts).toBe(false)
 })
 
-test('the two limit windows share a row where each keeps a usable bar, and take a row each where they would not', () => {
-  const rowsAt = (w: number) => hudPlan(demoState(14), 14000, w, ['usage'], 30).find((c: any) => c.group === 'usage')!.rows.map((r: any) => r.h)
-  expect(rowsAt(600)).toEqual([1, 1, 1]) // context, both limits, the legend
-  expect(rowsAt(420)).toEqual([1, 2, 1])
-})
-
 test('the picture is given as many terminal rows as it really takes, by the cell ratio, so no blank band is left round it', async ($, on) => {
   mock.clock(on)
   resetDeck()
@@ -2871,4 +2867,14 @@ test('under a session name the header starts one gap down, so the two do not sit
   expect(firstRow({ ...base, sessionName: 'a session' }) - firstRow(base)).toBe(12)
   // the short strip still reports whole rows
   expect(Number.isInteger(drawDeckImage({ ...base, sessionName: 'a session' }, 8000, 62, 12, {}).rows)).toBe(true)
+})
+
+test('usage reads as one table: context, what fills it, then each limit on a row of its own; no trend lines unless asked', () => {
+  const rows = hudPlan(demoState(14), 14000, 600, ['usage'], 30).find((c: any) => c.group === 'usage')!.rows
+  expect(rows.map((r: any) => r.h)).toEqual([1, 1, 1, 1])
+  applyOptions({})
+  expect(settings.features.trends).toBe(false)
+  applyOptions({ show_trends: true })
+  expect(settings.features.trends).toBe(true)
+  applyOptions({})
 })

@@ -212,7 +212,7 @@
       "type": "boolean",
       "title": "Show trend lines",
       "description": "Small lines for context and the 5 hour limit over the last hour",
-      "default": true
+      "default": false
     },
     "show_log": {
       "type": "boolean",

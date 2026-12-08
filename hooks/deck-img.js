@@ -57,19 +57,6 @@ function comet(img, p, d, color, tail, r) {
   }
 }
 
-// A bright arc that travels around the edge of a working card
-function edgeSweep(img, x, y, w, h, r, color) {
-  const c = r * 0.55
-  const pts = [[x + r, y], [x + w - r, y], [x + w - c, y + c], [x + w, y + r], [x + w, y + h - r], [x + w - c, y + h - c], [x + w - r, y + h], [x + r, y + h], [x + c, y + h - c], [x, y + h - r], [x, y + r], [x + c, y + c], [x + r, y]]
-  const p = pathInfo(pts)
-  const head = ((frameNow / 1000) * 210) % p.total
-  for (let k = 0; k < 44; k++) {
-    const at = (head - k * 2 + p.total) % p.total
-    const [px, py] = p.at(at)
-    const f = 1 - k / 44
-    disc(img, px, py, 1.1 + 1.1 * f, color, Math.min(1, 1.1 * f * f), k === 0 ? 5 : 0, 0.4)
-  }
-}
 
 function card(img, x, y, w, h, accent, active) {
   roundRect(img, x, y, w, h, R_CARD, {
@@ -84,7 +71,6 @@ function card(img, x, y, w, h, accent, active) {
   })
   if (active) {
     roundRect(img, x + 1, y + 1, w - 2, h - 2, R_CARD - 1, { fill: accent, fillAlpha: 0.05 })
-    edgeSweep(img, x, y, w, h, R_CARD, accent)
   }
 }
 
@@ -168,7 +154,7 @@ function mixRow(img, x, y, w, b) {
 // One meter: label, gauge, an optional trend line, then two right-aligned columns (the figure, and what
 // goes with it) so the numbers of every row stand in line
 const PCT_W = 4 * CW
-const SEC_W = 8 * CW
+const SEC_W = 10 * CW // the longest thing in it: "out 2h58m"
 function meterRow(img, x, y, w, m) {
   const statW = PCT_W + 16 + SEC_W
   const labelW = m.labelW || 8 * CW
@@ -427,6 +413,19 @@ function hudRows(view, now, dense) {
       })
     },
   })
+  if (settings.features.breakdown) {
+    rows.push({
+      g: 'usage',
+      // Kept like the bars: it is what the card is for. At a lower priority it came and went as other
+      // rows changed height (a tool running makes the tools row two lines), which looked like flicker.
+      p: 0,
+      h: 1,
+      draw(img, x, y, w) {
+        if (view.breakdown) mixRow(img, x, y, w, { ...view.breakdown, compact: view.compact })
+        else text(img, 'reading what fills the window', x + 8 * CW, y, C.dim)
+      },
+    })
+  }
   if (settings.features.limits && limits.length === 0) {
     rows.push({
       g: 'usage',
@@ -438,56 +437,26 @@ function hudRows(view, now, dense) {
       },
     })
   }
-  const shownLimits = settings.features.limits ? limits : []
-  // two windows (five hours, seven days) share a row, half each; any other number gets a row each
-  const paired = shownLimits.length === 2
-  // the label column of a shared row is as wide as the longest of the two names
-  const pairLabel = paired ? (Math.max(...shownLimits.map((l) => l.label.length)) + 2) * CW : 0
-  const sideBySide = (w) => Math.floor((w - 3 * CW) / 2) - pairLabel - (PCT_W + 16 + SEC_W) - 12 >= 40
-  for (const group of paired ? [shownLimits] : shownLimits.map((l) => [l])) {
+  for (const l of settings.features.limits ? limits : []) {
     rows.push({
       g: 'usage',
       p: 0,
       h: 1,
-      ...(group.length > 1 ? { measure: (w) => (sideBySide(w) ? 1 : 2) } : {}),
       draw(img, x, y, w) {
-        if (group.length > 1 && sideBySide(w)) {
-          const each = Math.floor((w - 3 * CW) / 2)
-          group.forEach((l, i) => limitMeter(img, x + i * (each + 3 * CW), y, each, l, true))
-        } else group.forEach((l, i) => limitMeter(img, x, y + i * CH, w, l, false))
-      },
-    })
-  }
-  const limitMeter = (img, x, y, w, l, half) => {
         // When it will run out at this pace, if that is before it resets, takes the place of the reset
         const out = settings.features.forecast && l.outInMs ? shortSpan(l.outInMs) : ''
-        const reset = shortSpan(l.resetsInMs)
         meterRow(img, x, y, w, {
           label: l.label,
           frac: l.pct / 100,
           color: level(l.pct, C.blue),
           pct: l.pct,
           pctColor: out ? C.amber : C.text,
-          secondary: out ? 'out ' + out : reset,
+          secondary: out ? 'out ' + out : shortSpan(l.resetsInMs),
           secColor: out ? C.amber : C.dim,
           secBold: Boolean(out),
-          trend: half ? null : trendFor(l.label),
-          reserveSpark: half ? false : hasTrends,
-          labelW: half ? pairLabel : undefined,
+          trend: trendFor(l.label),
+          reserveSpark: hasTrends,
         })
-  }
-
-  // What fills the window
-  if (settings.features.breakdown) {
-    rows.push({
-      g: 'usage',
-      // Kept like the bars: it is what the card is for. At a lower priority it came and went as other
-      // rows changed height (a tool running makes the tools row two lines), which looked like flicker.
-      p: 0,
-      h: 1,
-      draw(img, x, y, w) {
-        if (view.breakdown) mixRow(img, x, y, w, { ...view.breakdown, compact: view.compact })
-        else text(img, 'reading what fills the window', x + 8 * CW, y, C.dim)
       },
     })
   }
@@ -1170,8 +1139,38 @@ const tilesKeep = (view, w) => {
   return settings.features.docs || scriptsWanted(view) ? DOCS_MIN + GROUP_GAP : 0
 }
 
-// A call, drawn while it happens: from the main card's side, along the margin, into the card that is being used, with
-// light running that way. `side` is the margin it takes.
+// the way of a call: out of the main card, down or up the margin and into the card, the two turns rounded
+function beamPath(sx, sy, gx, ty, ex, r) {
+  const dx = Math.sign(gx - sx)
+  const dy = Math.sign(ty - sy)
+  const dx2 = Math.sign(ex - gx)
+  const rr = Math.min(r, Math.abs(gx - sx), Math.abs(ty - sy) / 2)
+  const pts = [[sx, sy]]
+  for (let i = 0; i <= 6; i++) {
+    const t = ((i / 6) * Math.PI) / 2
+    pts.push([gx - dx * rr + dx * rr * Math.sin(t), sy + dy * rr * (1 - Math.cos(t))])
+  }
+  for (let i = 0; i <= 6; i++) {
+    const t = ((i / 6) * Math.PI) / 2
+    pts.push([gx + dx2 * rr * (1 - Math.cos(t)), ty - dy * rr + dy * rr * Math.sin(t)])
+  }
+  pts.push([ex, ty])
+  return pts
+}
+
+// a stretch of light along a path: bright in its middle, gone at both ends
+function glint(img, p, head, len, color, rad) {
+  for (let k = 0; k <= len; k += 1.2) {
+    const d = head - k
+    if (d < 0 || d > p.total) continue
+    const f = Math.sin(Math.PI * (k / len))
+    const [x, y] = p.at(d)
+    disc(img, x, y, rad * (0.45 + 0.55 * f), color, 0.9 * f * f + 0.05, f > 0.93 ? 6 : 0, 0.18)
+  }
+}
+
+// A call, drawn while it happens, as an animated beam: a faint solid line from the main card's side into the card being
+// used, and a stretch of light sweeping along it that way. `side` is the margin it takes.
 function callLink(img, from, to, side, color, now) {
   const right = side === 'right'
   const sx = right ? from.x + from.w : from.x
@@ -1179,7 +1178,14 @@ function callLink(img, from, to, side, color, now) {
   const sy = from.y + Math.floor(from.h / 2)
   const ex = right ? to.x + to.w : to.x
   const ty = to.y + Math.min(Math.floor(to.h / 2), INSET_Y + Math.floor(CH / 2))
-  link(img, [[sx, sy], [gx, sy], [gx, ty], [ex, ty]], color, 2, now)
+  const pts = beamPath(sx, sy, gx, ty, ex, 6)
+  const p = pathInfo(pts)
+  for (let i = 1; i < pts.length; i++) strokeLine(img, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], color, 0.28, 1.4)
+  const head = (((now / 1000) * 0.95) % 1) * (p.total + 80)
+  glint(img, p, head, 80, color, 2.6)
+  glint(img, p, head - 22, 30, mixColor(color, 0xffffff, 0.55), 1.4)
+  disc(img, sx, sy, 2.6, color, 0.9)
+  disc(img, ex, ty, 2.6, color, 0.9, head > p.total ? 8 : 0, 0.5)
 }
 
 // An agent in one line, when there is no room for its card: the dot, its name, and what it is doing now. With no

@@ -148,7 +148,7 @@ export const settings = {
   paneColumns: 64, // how wide the dashboard asks the side pane to be
   cellRatio: 2.55, // a terminal cell's height over its width: the picture is laid out for it
   alerts: { context: 85, limit: 90 }, // a toast when a figure crosses this percent; 0 turns it off
-  features: { attention: true, agentUsage: true, files: true, shells: true, mode: true, breakdown: true, cost: true, receipt: true, gate: true, changes: true, band: true, cache: true, forecast: true, trends: true, session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
+  features: { attention: true, agentUsage: true, files: true, shells: true, mode: true, breakdown: true, cost: true, receipt: true, gate: true, changes: true, band: true, cache: true, forecast: true, trends: false, session: true, banner: true, limits: true, env: true, tools: true, todos: true, git: true, advisor: true, agents: true, docs: true, log: true },
 }
 
 // "#d97757" or "d97757" to a number, or null when it is not six hex digits
@@ -184,6 +184,7 @@ export function applyOptions(options, claudeTheme) {
     if (hex !== null) COLORS[slot] = hex
   }
   for (const [option, feature] of Object.entries(FEATURE_OPTIONS)) settings.features[feature] = o[option] !== false
+  settings.features.trends = o.show_trends === true // the trend lines are off unless asked for
   return settings
 }
 
