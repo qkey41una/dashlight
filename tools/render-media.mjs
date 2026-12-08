@@ -27,13 +27,13 @@ if (!mode || !out) {
 }
 const bg = parseInt(bgHex, 16)
 const COLS = 64
-const ROWS = 50
+const ROWS = 53 // the picture and, under it, the log lines the pane writes
 const MARGIN = 14 // the terminal's own background around the pane
 
 applyOptions({ theme, background: 'transparent' })
 
 function frame(second) {
-  const { img } = drawDeckImage(demoState(second), second * 1000, COLS, ROWS, {})
+  const { img } = drawDeckImage(demoState(second), second * 1000, COLS, ROWS, { log: true })
   const w = img.w + 2 * MARGIN
   const h = img.h + 2 * MARGIN
   const px = new Uint8Array(w * h * 4)
@@ -85,7 +85,7 @@ function scene() {
 
   // second 29 of the demo: the run is over, so it matches the conversation, which ends in passing tests
   const SECOND = 29
-  const pane = drawDeckImage(demoState(SECOND), SECOND * 1000, COLS, ROWS, {}).img
+  const pane = drawDeckImage(demoState(SECOND), SECOND * 1000, COLS, ROWS, { log: true }).img
   const LEFT_COLS = 62
   const PAD = 20
   const TITLE = 42
@@ -213,7 +213,7 @@ if (mode === 'panes') {
   let size = ''
   for (let i = 0; i < total; i++) {
     const s = i / fps
-    const { img } = drawDeckImage(demoState(s), s * 1000, COLS, rows, {})
+    const { img } = drawDeckImage(demoState(s), s * 1000, COLS, rows, { log: true })
     size = img.w + 'x' + img.h
     writeFileSync(join(out, 'p-' + String(i).padStart(4, '0') + '.png'), encodePng(img.data, img.w, img.h))
   }

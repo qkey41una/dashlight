@@ -1266,12 +1266,12 @@ const whoColor = (who) => ({ advisor: C.purple, sonnet: C.blue, checker: C.blue,
 
 // Log lines drawn into the picture; only used for previews (the pane uses text for these)
 function previewLog(img, y, view) {
-  text(img, 'events', 0, y, C.dim)
-  view.log.slice(-6).forEach((l, i) => {
-    const yy = y + (i + 1) * CH
-    disc(img, 5, yy + CH / 2, 3.5, whoColor(l.who))
-    text(img, fit(l.who, 9 * CW), 16, yy, whoColor(l.who))
-    text(img, fit(l.text, img.w - 16 - 10 * CW), 16 + 10 * CW, yy, l.kind === 'error' ? C.red : l.kind === 'done' ? C.green : l.kind === 'edit' ? C.amber : C.soft)
+  // as the pane writes it under the picture: a dot, who, and what, from the cards' own left edge
+  view.log.slice(-7).forEach((l, i) => {
+    const yy = y + i * CH
+    disc(img, SIDE + 4, yy + CH / 2, 3.5, whoColor(l.who))
+    text(img, fit(l.who, 9 * CW), SIDE + 2 * CW, yy, whoColor(l.who))
+    text(img, fit(l.text, img.w - 2 * SIDE - 12 * CW), SIDE + 12 * CW, yy, l.kind === 'error' ? C.red : l.kind === 'done' ? C.green : l.kind === 'edit' ? C.amber : C.soft)
   })
 }
 
