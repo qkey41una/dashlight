@@ -176,6 +176,8 @@ export function demoState(t) {
     // the same lists a real session has, so the demo shows the activity list the pane draws for them
     fileLog: demoFileLog(t),
     cmdLog: demoCmdLog(t),
+    // a read, then a command, as the run goes: what the lines from the main card show
+    calls: { files: t > 5 && t < 26 && t % 6 < 2, scripts: t > 5 && t < 26 && t % 6 >= 3 && t % 6 < 5 },
     main: {
       status: t < 2 ? 'idle' : t < 5 ? 'planning' : t < 25 ? 'driving' : t < 28 ? 'verifying' : 'done',
       task: t < 2 ? 'waiting for a task' : t < 5 ? 'new task received · planning' : t < 25 ? 'drives the build · writes diffs · runs tests' : t < 28 ? 'verify · all checks passed' : 'shipped · all checks passed',

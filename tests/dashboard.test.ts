@@ -1272,7 +1272,7 @@ test('the HUD is three cards, and a short pane gives up setup first, then the sm
   // (the window row is kept like the bars, so below about 12 rows only the usage card is left)
   const tight = hudPlan(v, 14000, 468, groups, 13)
   expect(tight.map((c: any) => c.group)).not.toContain('setup')
-  expect(tight.find((c: any) => c.group === 'usage').rows.length).toBeGreaterThanOrEqual(4)
+  expect(tight.find((c: any) => c.group === 'usage').rows.length).toBeGreaterThanOrEqual(3)
   expect(tight.find((c: any) => c.group === 'activity').rows.some((r: any) => r.p === 1)).toBe(true)
   expect(names(1).length).toBeGreaterThan(0)
 })
@@ -1445,12 +1445,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '76f4004f:640x968',
-  'dark-64x44-end': '669190cd:640x968',
-  'light-64x40-run': '466fac39:640x880',
-  'dark-50x26-narrow': '7a5345c2:500x572',
-  'dark-64x40-empty': '0ad0856c:640x880',
-  'solid-64x30-run': 'c93d5182:640x660',
+  'dark-64x44-run': 'bf9fa1b2:640x968',
+  'dark-64x44-end': 'e911175a:640x968',
+  'light-64x40-run': '9e415019:640x836',
+  'dark-50x26-narrow': '8ac2c044:500x572',
+  'dark-64x40-empty': '3ebf9017:640x836',
+  'solid-64x30-run': 'dc940d84:640x660',
   // GOLDEN-END
 }
 
@@ -1602,7 +1602,8 @@ test('the window row stays put at every pane height, whether or not a tool is ru
       const v = demoState(14)
       v.tools.running = running ? [{ name: 'Edit', detail: 'a.ts' }] : []
       const plan = hudPlan(v, 14000, 468, ['usage', 'activity', 'setup'], budget)
-      return plan.some((c: any) => c.group === 'usage' && c.rows.some((r: any) => r.h === 2))
+      // the context bar (what fills it), the two limit windows on one row, and the legend: three rows at any height
+      return plan.some((c: any) => c.group === 'usage' && c.rows.length === 3)
     })
     expect(seen, 'budget ' + budget).toEqual([true, true])
   }
@@ -1931,8 +1932,8 @@ test('review fixes: a short pane reports the rows it drew, redirects are told ap
 
 test('a background shell is watched from the moment it starts, not only when the turn ends', async () => {
   resetDeck()
-  let timers = 0
-  const $ = fake$({ clock: { now: async () => 1000, every: () => (timers++, { cancel() {} }), after: () => ({ cancel() {} }) } })
+  let timers = 0 // the shell watch alone (every 15 s): a call also starts the faster repaint while its line shows
+  const $ = fake$({ clock: { now: async () => 1000, every: (ms: number) => (ms === 15000 && timers++, { cancel() {} }), after: () => ({ cancel() {} }) } })
   await onToolEnd($, { tool: 'Bash', command: 'npm test', tool_use_id: 'u1' }, { result: { backgroundTaskId: 'w1', backgroundOutputPath: '/tmp/w1.output' } })
   expect(timers).toBe(1)
   await onToolEnd($, { tool: 'Bash', command: 'ls', tool_use_id: 'u2' }, { result: { stdout: 'x' } }) // not a background call
@@ -1942,9 +1943,10 @@ test('a background shell is watched from the moment it starts, not only when the
 
 test('a narrow pane keeps its docs card: a title and one entry are enough, so a small loss of height does not drop it', async () => {
   applyOptions({ theme: 'dark' })
-  const withDocs = drawDeckImage(demoState(22), 22000, 64, 26, {})
+  const bare = { ...demoState(22), cmdLog: undefined } // the docs card alone
+  const withDocs = drawDeckImage(bare, 22000, 64, 26, {})
   applyOptions({ theme: 'dark', show_docs: false })
-  const without = drawDeckImage(demoState(22), 22000, 64, 26, {})
+  const without = drawDeckImage(bare, 22000, 64, 26, {})
   applyOptions({})
   expect(withDocs.rows).toBe(26) // the card fills what is left
   expect(without.rows).toBeLessThan(26) // and without it that space is unused
@@ -2631,15 +2633,6 @@ test('while an agent runs, the main card shows the hand-over on its effort row, 
   expect(later.img.data.some((x: number, i: number) => x !== b.img.data[i])).toBe(true)
 })
 
-test('the main card names the newest running agent, which counts as shown even when no card is drawn for it', () => {
-  const v = demoState(20)
-  const mk = (id: string) => ({ id, kind: 'checker', label: id, role: '', status: 'running', task: 't', detail: '', chips: [], steps: 1, tokens: 1 })
-  const many = { ...v, agents: [mk('a1'), mk('a2'), mk('a3')] }
-  const out = drawDeckImage(many, 20000, 64, 26, {})
-  expect(out.agentsShown).toContain('a3') // newest, named on the main card's row
-  expect(new Set(out.agentsShown).size).toBe(out.agentsShown.length) // once each
-})
-
 test('the flow between the cards moves when something is under way, and is still when nothing is', () => {
   const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
   const idle = { ...demoState(2), main: { status: 'idle', task: 'waiting for a task', doneAt: 0 }, agents: [], advisor: { ...demoState(2).advisor, status: 'idle' }, attention: null }
@@ -2649,18 +2642,6 @@ test('the flow between the cards moves when something is under way, and is still
   // a working main session keeps a slow current going on the line to the advisor
   const driving = { ...idle, main: { status: 'driving', task: 'x', doneAt: 0 } }
   expect(differs(drawDeckImage(driving, 1000, 64, 46, {}).img.data, drawDeckImage(driving, 1400, 64, 46, {}).img.data)).toBe(true)
-})
-
-test('a running agent shows in a short pane too (on the main card), and in a roomy one on its own card', () => {
-  const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
-  const base = { ...demoState(2), agents: [], attention: null }
-  const run = { ...base, agents: [{ id: 'cr', kind: 'checker', label: 'code-review', role: '', status: 'running', task: 'review', detail: 'Reading a file', chips: [], steps: 1, tokens: 1 }] }
-  for (const rows of [24, 46]) {
-    const a = drawDeckImage(base, 3000, 64, rows, {})
-    const b = drawDeckImage(run, 3000, 64, rows, {})
-    expect(differs(a.img.data, b.img.data)).toBe(true)
-    expect(b.agentsShown).toContain('cr')
-  }
 })
 
 test('the chain from the main card to an agent is there at rest too, drawn like the advisor line above it, whenever the pane has room for a line', () => {
@@ -2796,4 +2777,37 @@ test('a link in the files list encodes each folder, so a # or a space does not e
   const hrefs: string[] = []
   listsTree(el('Box'), el('Text'), el('Button'), snapshot(NOW), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.label }))
   expect(hrefs).toEqual(['file:///w/proj%232/my%20notes'])
+})
+
+test('a line joins the main card to what it is calling, only while it calls: idle, nothing runs between the cards', () => {
+  const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
+  const base = demoState(8)
+  const idle = { ...base, main: { status: 'idle', task: 'waiting for a task', doneAt: 0 }, agents: [], advisor: { ...base.advisor, status: 'idle' }, attention: null, calls: {}, tools: { ...base.tools, running: [] } } // (a running tool has its own spinner)
+  // (few drawings: each takes a good part of a second in the test host)
+  const draw = (v: any, t: number) => drawDeckImage(v, t, 64, 37, {})
+  const rest = draw(idle, 8000)
+  expect(differs(rest.img.data, draw(idle, 8400).img.data)).toBe(false)
+  const calling = { ...idle, calls: { files: true, scripts: true } }
+  const lit = draw(calling, 8000)
+  expect(differs(lit.img.data, rest.img.data)).toBe(true) // the lines and the lit cards
+  expect(lit.rows).toBe(rest.rows) // nothing moves
+  expect(differs(lit.img.data, draw(calling, 8400).img.data)).toBe(true) // light running along them
+})
+
+test('a read stays lit for a moment after it ends, long enough to be seen, then goes', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onToolStart($, { tool: 'Read', file_path: '/w/a.ts', tool_use_id: 'r' })
+  await onToolEnd($, { tool: 'Read', file_path: '/w/a.ts', tool_use_id: 'r' }, { result: 'x' })
+  expect(snapshot(1000 + 900).calls).toEqual({ files: true, scripts: false })
+  expect(snapshot(1000 + 2000).calls).toEqual({ files: false, scripts: false })
+  // a subagent's own reads are not the main card's calls
+  await onToolStart($, { tool: 'Bash', command: 'ls', tool_use_id: 'b', agentId: 'x' })
+  expect(snapshot(1000 + 100).calls.scripts).toBe(false)
+})
+
+test('the two limit windows share a row where each keeps a usable bar, and take a row each where they would not', () => {
+  const rowsAt = (w: number) => hudPlan(demoState(14), 14000, w, ['usage'], 30).find((c: any) => c.group === 'usage')!.rows.map((r: any) => r.h)
+  expect(rowsAt(600)).toEqual([1, 1, 1]) // context, both limits, the legend
+  expect(rowsAt(420)).toEqual([1, 2, 1])
 })

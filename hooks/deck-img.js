@@ -32,7 +32,8 @@ const TEXT_X = INSET_X + 16 // the text column of a card that has a status dot h
 const DOT_R = 4.5
 export const H_ROWS3 = 3 * CH + 2 * INSET_Y // a card of three text rows: 90
 // the least a docs card can be: its title row and one entry, with the inset above and below
-const TILES_MIN_W = 56 * CW // narrower than this, two tiles side by side have no room for a name
+const GUTTER = 12
+const TILES_MIN_W = 54 * CW // narrower than this, two tiles side by side have no room for a name
 const DOCS_MIN = 2 * CH + 2 * INSET_Y
 // where the value of a labelled row starts, for every row of the HUD (turn, changes, git): one column, so they line up
 const LABEL_COL = 8 * CW
@@ -116,12 +117,9 @@ export const groupColor = (id) => ({ system: C.soft, mcp: C.purple, memory: C.am
 
 // What fills the window, as one segmented bar (what the engine's /context lists as rows) with the
 // biggest few named under it. The buffer the engine keeps back for compaction sits at the right end.
-function mixRow(img, x, y, w, b) {
-  const bx = x + 8 * CW
-  const bw = w - 8 * CW
-  text(img, 'window', x, y, C.dim)
+// The context window as one bar, in what fills it; the buffer the engine keeps back sits at the right end
+function segmentBar(img, bx, by, bw, segs) {
   const h = 10
-  const by = y + 6
   roundRect(img, bx, by, bw, h, h / 2, { fill: C.track })
   let cx = bx
   const drawSeg = (s, atRight) => {
@@ -130,9 +128,20 @@ function mixRow(img, x, y, w, b) {
     roundRect(img, sx, by, sw, h, Math.min(3, sw / 2), { fill: groupColor(s.id), fillAlpha: s.id === 'buffer' ? 0.35 : 0.92 })
     if (!atRight) cx += sw + 1
   }
-  for (const s of b.segs) if (s.id !== 'buffer') drawSeg(s, false)
-  const buf = b.segs.find((s) => s.id === 'buffer')
+  for (const s of segs) if (s.id !== 'buffer') drawSeg(s, false)
+  const buf = segs.find((s) => s.id === 'buffer')
   if (buf) drawSeg(buf, true)
+}
+
+// The groups, resized so that what is in use adds up to the live figure: the breakdown is an estimate read less often
+function scaledSegs(segs, used) {
+  const sum = segs.reduce((n, s) => (s.id === 'buffer' ? n : n + s.frac), 0)
+  return sum > 0 ? segs.map((s) => (s.id === 'buffer' ? s : { ...s, frac: (s.frac * used) / sum })) : segs
+}
+
+// What the segments of the context bar are
+function mixRow(img, x, y, w, b) {
+  const bx = x + 8 * CW
   // the legend: the biggest groups first, as many as fit; a compaction note, once there is one, keeps its
   // place at the right end and the legend gives way
   let note = ''
@@ -142,7 +151,7 @@ function mixRow(img, x, y, w, b) {
   }
   const legendEnd = x + w - (note ? textWidth(note) + 16 : 0)
   let lx = bx
-  const ly = y + CH
+  const ly = y
   // what is in use first, biggest first; the reserved buffer is not in use, so it comes last
   for (const s of [...b.segs].sort((p, q) => (p.id === 'buffer') - (q.id === 'buffer') || q.tokens - p.tokens)) {
     const t = MIX_LABEL[s.id] + ' ' + kilo(s.tokens)
@@ -160,13 +169,15 @@ const PCT_W = 4 * CW
 const SEC_W = 8 * CW
 function meterRow(img, x, y, w, m) {
   const statW = PCT_W + 16 + SEC_W
-  const room = w - 8 * CW - statW - 12
+  const labelW = m.labelW || 8 * CW
+  const room = w - labelW - statW - 12
   // a trend line only if the gauge keeps at least 110px beside it; otherwise the gauge has the room
   const sw = m.reserveSpark && room - (Math.min(96, Math.floor(w * 0.2)) + 12) >= 110 ? Math.min(96, Math.floor(w * 0.2)) + 12 : 0
   const bw = Math.max(20, room - sw)
   text(img, m.label, x, y, C.dim)
-  gauge(img, x + 8 * CW, y + 6, bw, m.frac, m.color)
-  if (m.trend && sw > 0) sparkline(img, x + 8 * CW + bw + 12, y, sw - 12, { ...m.trend, bare: true })
+  if (m.segs) segmentBar(img, x + labelW, y + 6, bw, m.segs)
+  else gauge(img, x + labelW, y + 6, bw, m.frac, m.color)
+  if (m.trend && sw > 0) sparkline(img, x + labelW + bw + 12, y, sw - 12, { ...m.trend, bare: true })
   const pct = String(m.pct) + '%'
   text(img, pct, x + w - SEC_W - 16 - textWidth(pct), y, m.pctColor || C.text, 1, true)
   if (m.secondary) text(img, m.secondary, x + w - textWidth(m.secondary), y, m.secColor || C.dim, 1, Boolean(m.secBold))
@@ -234,17 +245,10 @@ function link(img, pts, color, level, now) {
   }
   const lv = level === true ? 2 : level === false || level === undefined ? 0 : level
   const p = pathInfo(pts)
-  // One line in every state: the same path, the same dashes. What changes with use is how bright it is and what runs
-  // along it, never its shape, so the line at rest and the line at work are plainly the same thing.
+  // A line is there only while something goes along it: nothing joins two cards that have nothing to say to each other
+  if (lv === 0) return
   if (lv === 2) for (let i = 1; i < pts.length; i++) strokeLine(img, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], color, 0.1, 6)
   dashed(img, pts, color, lv === 2 ? 0.62 : lv === 1 ? 0.38 : 0.3, 4, 4)
-  if (lv === 0) {
-    for (let k = 0; k < 2; k++) {
-      const [x, y] = p.at(p.total * (0.35 + 0.3 * k))
-      disc(img, x, y, 3, color, 0.5)
-    }
-    return
-  }
   const n = lv === 2 ? 2 : 1
   const speed = lv === 2 ? 64 : 28
   const t = now / 1000
@@ -413,6 +417,9 @@ function hudRows(view, now, dense) {
         color: level(view.ctx.pct, C.orange),
         pct: view.ctx.pct,
         secondary: kilo(view.ctx.tokens) + '/' + kilo(view.ctx.window),
+        // the colours of the bar are the groups now, so the figure carries the warning
+        pctColor: level(view.ctx.pct, C.text),
+        segs: settings.features.breakdown && view.breakdown ? scaledSegs(view.breakdown.segs, view.ctx.pct / 100) : null,
         trend: trendFor('ctx'),
         reserveSpark: hasTrends,
       })
@@ -429,12 +436,27 @@ function hudRows(view, now, dense) {
       },
     })
   }
-  for (const l of settings.features.limits ? limits : []) {
+  const shownLimits = settings.features.limits ? limits : []
+  // two windows (five hours, seven days) share a row, half each; any other number gets a row each
+  const paired = shownLimits.length === 2
+  // the label column of a shared row is as wide as the longest of the two names
+  const pairLabel = paired ? (Math.max(...shownLimits.map((l) => l.label.length)) + 2) * CW : 0
+  const sideBySide = (w) => Math.floor((w - 3 * CW) / 2) - pairLabel - (PCT_W + 16 + SEC_W) - 12 >= 40
+  for (const group of paired ? [shownLimits] : shownLimits.map((l) => [l])) {
     rows.push({
       g: 'usage',
       p: 0,
       h: 1,
+      ...(group.length > 1 ? { measure: (w) => (sideBySide(w) ? 1 : 2) } : {}),
       draw(img, x, y, w) {
+        if (group.length > 1 && sideBySide(w)) {
+          const each = Math.floor((w - 3 * CW) / 2)
+          group.forEach((l, i) => limitMeter(img, x + i * (each + 3 * CW), y, each, l, true))
+        } else group.forEach((l, i) => limitMeter(img, x, y + i * CH, w, l, false))
+      },
+    })
+  }
+  const limitMeter = (img, x, y, w, l, half) => {
         // When it will run out at this pace, if that is before it resets, takes the place of the reset
         const out = settings.features.forecast && l.outInMs ? shortSpan(l.outInMs) : ''
         const reset = shortSpan(l.resetsInMs)
@@ -447,11 +469,10 @@ function hudRows(view, now, dense) {
           secondary: out ? 'out ' + out : reset,
           secColor: out ? C.amber : C.dim,
           secBold: Boolean(out),
-          trend: trendFor(l.label),
-          reserveSpark: hasTrends,
+          trend: half ? null : trendFor(l.label),
+          reserveSpark: half ? false : hasTrends,
+          labelW: half ? pairLabel : undefined,
         })
-      },
-    })
   }
 
   // What fills the window
@@ -461,14 +482,10 @@ function hudRows(view, now, dense) {
       // Kept like the bars: it is what the card is for. At a lower priority it came and went as other
       // rows changed height (a tool running makes the tools row two lines), which looked like flicker.
       p: 0,
-      h: 2,
+      h: 1,
       draw(img, x, y, w) {
         if (view.breakdown) mixRow(img, x, y, w, { ...view.breakdown, compact: view.compact })
-        else {
-          text(img, 'window', x, y, C.dim)
-          roundRect(img, x + 8 * CW, y + 6, w - 8 * CW, 10, 5, { fill: C.track })
-          text(img, 'reading what fills the window', x + 8 * CW, y + CH, C.dim)
-        }
+        else text(img, 'reading what fills the window', x + 8 * CW, y, C.dim)
       },
     })
   }
@@ -961,11 +978,12 @@ function effortLevel(effort) {
   return { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 }[effort] || 0
 }
 
-function mainCard(img, x, y, w, h, view, now, handOver) {
+function mainCard(img, x, y, w, h, view, now, nameAgent) {
   // Waiting for the person outranks everything else the card says: it turns amber, pulses, and names what
   // it waits on in words, so it does not rest on the colour
   const att = view.attention
-  const active = Boolean(att) || (view.main.status !== 'idle' && view.main.status !== 'done')
+  const calls = view.calls || {}
+  const active = Boolean(att) || (view.main.status !== 'idle' && view.main.status !== 'done') || Boolean(calls.files || calls.scripts)
   const accent = att ? C.amber : C.orange
   card(img, x, y, w, h, accent, active)
   const r1 = y + INSET_Y // the three text rows
@@ -982,31 +1000,14 @@ function mainCard(img, x, y, w, h, view, now, handOver) {
   const lvl = effortLevel(view.effort)
   // five capsules, centred on the text row
   for (let i = 0; i < 5; i++) roundRect(img, x + TEXT_X + 8 * CW + i * 18, r3 + (CH - 8) / 2, 14, 8, 4, { fill: i < lvl ? C.orange : C.track })
-  // (only when the agent has no card of its own to be joined to: the pane is too short for one)
-  if (handOver) delegation(img, x + TEXT_X + 8 * CW + 5 * 18 + 24, x + w - INSET_X, r3, view, now)
+  const g = nameAgent ? [...(view.agents || [])].reverse().find((q) => q.status === 'running') : null
+  const gx = x + TEXT_X + 8 * CW + 5 * 18 + 3 * CW
+  if (g && x + w - INSET_X - gx > 10 * CW) {
+    text(img, fit('> ' + g.label + '  ' + (g.detail || g.task || ''), x + w - INSET_X - gx), gx, r3, accentOf(g.kind))
+    if (!shownAgents.includes(g.id)) shownAgents.push(g.id)
+  }
 }
 
-// While the main session has handed work to another agent, the right of its effort row shows the hand-over: dots
-// travelling from the card to the agent's name and what it is doing. It is drawn in a row the card already has, so no
-// layout moves when an agent starts or ends; nothing is drawn when none is running.
-function delegation(img, x0, x1, row, view, now) {
-  if (!settings.features.agents) return
-  // the newest running one, as the cards pick them
-  const a = [...(view.agents || [])].reverse().find((g) => g.status === 'running')
-  if (!a || x1 - x0 < 22 * CW) return
-  const accent = accentOf(a.kind)
-  const mid = row + CH / 2
-  const lineW = 5 * CW
-  link(img, [[x0, mid], [x0 + lineW, mid]], accent, 'row', now)
-  const nameX = x0 + lineW + 12
-  const name = fit(a.label, x1 - nameX)
-  text(img, SPIN[Math.floor(now / 140) % 4], nameX, row, accent)
-  text(img, name, nameX + 2 * CW, row, accent, 1, true)
-  const dx = nameX + 2 * CW + textWidth(name) + CW
-  const doing = a.detail || a.task || ''
-  if (doing !== '' && x1 - dx > 6 * CW) text(img, fit(doing, x1 - dx), dx, row, C.soft)
-  if (!shownAgents.includes(a.id)) shownAgents.push(a.id)
-}
 
 // Folded to a few rows while idle; opens to show the three moments while it is consulting
 // One height for the card, from the pane alone: folded (a line of text) in a narrow or short pane, with
@@ -1100,7 +1101,8 @@ function agentCard(img, x, y, w, h, a, now) {
 
 // The files Claude has read or written (any kind), newest first
 function docsCard(img, x, y, w, h, view, tile) {
-  card(img, x, y, w, h, C.line, false)
+  const lit = Boolean(view.calls && view.calls.files)
+  card(img, x, y, w, h, lit ? C.blue : C.line, lit)
   const t = view.docsTotals || { read: 0, write: 0 }
   const top = y + INSET_Y
   text(img, fit('files · ' + t.read + ' read · ' + t.write + ' saved', w - 2 * INSET_X), x + INSET_X, top, C.soft, 1, true)
@@ -1138,7 +1140,8 @@ function docsCard(img, x, y, w, h, view, tile) {
 
 // The commands Claude ran in the main loop, newest first: a dot for how each ended, then the command
 function scriptsCard(img, x, y, w, h, view) {
-  card(img, x, y, w, h, C.line, false)
+  const lit = Boolean(view.calls && view.calls.scripts)
+  card(img, x, y, w, h, lit ? C.green : C.line, lit)
   const cl = view.cmdLog
   const top = y + INSET_Y
   text(img, fit('scripts · ' + cl.total + ' run' + (cl.failed > 0 ? ' · ' + cl.failed + ' err' : ''), w - 2 * INSET_X), x + INSET_X, top, C.soft, 1, true)
@@ -1165,20 +1168,16 @@ const tilesKeep = (view, w) => {
   return settings.features.docs || scriptsWanted(view) ? DOCS_MIN + GROUP_GAP : 0
 }
 
-// The line from the main card down to an agent, and its name beside it, treated exactly as the advisor's line above:
-// at rest its dots show in the agent's colour (blue when there is no agent yet) with a dim label, when the main
-// session is at work a slow current runs, and when the agent is running the label takes its colour and the line is in use
-function handOverLink(img, x, y0, y1, a, view, now, first = true) {
-  const color = a ? accentOf(a.kind) : C.blue
-  const on = Boolean(a) && a.status === 'running'
-  // a further empty slot only rests: it names nothing and carries no current, as nothing is being handed to it
-  if (!first && !a) {
-    link(img, [[x, y0], [x, y1]], color, 0, now)
-    return
-  }
-  // with no agent there is nothing to hand to: the line rests, whatever the main session is doing
-  link(img, [[x, y0], [x, y1]], color, on ? 2 : a && mainBusy(view) ? 1 : 0, now)
-  text(img, 'delegate', x + 14, y0 + Math.round((y1 - y0) / 2 - CH / 2), on ? color : C.dim)
+// A call, drawn while it happens: from the main card's side, along the margin, into the card that is being used, with
+// light running that way. `side` is the margin it takes.
+function callLink(img, from, to, side, color, now) {
+  const right = side === 'right'
+  const sx = right ? from.x + from.w : from.x
+  const gx = right ? sx + GUTTER - 5 : sx - GUTTER + 5
+  const sy = from.y + Math.floor(from.h / 2)
+  const ex = right ? to.x + to.w : to.x
+  const ty = to.y + Math.min(Math.floor(to.h / 2), INSET_Y + Math.floor(CH / 2))
+  link(img, [[sx, sy], [gx, sy], [gx, ty], [ex, ty]], color, 2, now)
 }
 
 // An agent in one line, when there is no room for its card: the dot, its name, and what it is doing now. With no
@@ -1219,9 +1218,6 @@ export function pickAgents(agents, n) {
   ranked.sort((x, y) => y.run - x.run || y.i - x.i)
   return ranked.slice(0, n).sort((x, y) => x.i - y.i).map((r) => r.a)
 }
-
-// The main session is at work (the lines that join the cards then keep a slow current going)
-const mainBusy = (view) => view.main.status !== 'idle' && view.main.status !== 'done'
 
 const whoColor = (who) => ({ advisor: C.purple, sonnet: C.blue, checker: C.blue, haiku: C.green, swarm: C.green, update: C.amber, main: C.orange, agent: C.amber, model: C.amber }[who] || C.soft)
 
@@ -1286,11 +1282,12 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   // the setup row (what is configured, the cache) is two rows and the least urgent card: in a pane with the height for it
   // it is given its own room, so it is there in a real session as it is in the demo, and does not go first as the share tightens
   const setupRoom = rows >= 28 && settings.features.env && view.env ? 2 : 0
-  const plan = hudPlan(view, now, W - 2 * PAD, ['usage', 'activity', 'changes', 'setup'], (wide ? 22 : Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58)))) + setupRoom, dense)
+  const side = wide ? PAD : PAD + GUTTER
+  const plan = hudPlan(view, now, W - 2 * side, ['usage', 'activity', 'changes', 'setup'], (wide ? 22 : Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58)))) + setupRoom, dense)
   // Positions from here on are in pixels with a fixed gap, not rounded to text rows: every card is
   // the same distance from the one above
   const cardsTop = y * CH + 6
-  y = (cardsTop + hudCards(img, view, now, PAD, cardsTop, W - 2 * PAD, plan) + GROUP_GAP) / CH
+  y = (cardsTop + hudCards(img, view, now, side, cardsTop, W - 2 * side, plan) + GROUP_GAP) / CH
 
   const graphRows = wide ? wideGraph(img, view, now, cols, rows, y) : stackGraph(img, view, now, cols, rows, y)
   const used = Math.min(rows, graphRows)
@@ -1310,11 +1307,11 @@ function wideGraph(img, view, now, cols, rows, y0) {
   const advActive = view.advisor.status === 'consulting'
   const advH = advisorHeight(view, false, rows < 34)
   advisorCard(img, PAD, top, advCols * CW, advH, view, now, false, rows < 34)
-  mainCard(img, mainCol * CW, top, mainWpx, H_ROWS3, view, now, false)
+  mainCard(img, mainCol * CW, top, mainWpx, H_ROWS3, view, now)
 
   const my = top + Math.round(H_ROWS3 / 2)
-  link(img, [[PAD + advCols * CW, my], [mainCol * CW, my]], C.purple, advActive ? 2 : mainBusy(view) ? 1 : 0, now)
-  text(img, 'consult', PAD + advCols * CW + 6, my - CH - 2, advActive ? C.purple : C.dim)
+  link(img, [[PAD + advCols * CW, my], [mainCol * CW, my]], C.purple, advActive ? 2 : 0, now)
+  if (advActive) text(img, 'consult', PAD + advCols * CW + 6, my - CH - 2, C.purple)
 
   // a fixed number of slots, from the pane's width alone: an agent takes a slot, it never resizes the rest
   const n = mainWpx >= 640 ? 3 : 2
@@ -1369,67 +1366,53 @@ function wideGraph(img, view, now, cols, rows, y0) {
 // stack: one column, for narrow panes
 function stackGraph(img, view, now, cols, rows, y0) {
   const W = img.w
-  const left = PAD
-  const wCard = W - 2 * PAD
-  // Links run down the middle of the cards, as a flow from one to the next
-  const lineX = Math.floor(W / 2)
+  // a margin on each side is where a call's line runs; it is empty the rest of the time
+  const left = PAD + GUTTER
+  const wCard = W - 2 * left
   const spaceRows = rows * CH
   const f = settings.features
   let y = y0 * CH
-  const linkH = Math.round(1.8 * CH)
+  const calls = view.calls || {}
+  const at = {} // where each card was drawn, for the lines
 
   // advisor (folded unless it is consulting and there is room), then the main session. In a short pane
   // the advisor is the first thing to go, so the main card is never cut in half.
-  const advRoom = y + advisorHeight(view, true, rows < 34) + linkH + H_ROWS3 <= spaceRows
+  const advRoom = y + advisorHeight(view, true, rows < 34) + GROUP_GAP + H_ROWS3 <= spaceRows
   if (f.advisor && advRoom) {
     const advH = advisorHeight(view, true, rows < 34)
-    const advActive = view.advisor.status === 'consulting'
     advisorCard(img, left, y, wCard, advH, view, now, true, rows < 34)
-    y += advH
-    link(img, [[lineX, y], [lineX, y + linkH]], C.purple, advActive ? 2 : mainBusy(view) ? 1 : 0, now)
-    text(img, 'consult', lineX + 14, y + Math.round(linkH / 2 - CH / 2), advActive ? C.purple : C.dim)
-    y += linkH
+    at.advisor = { x: left, y, w: wCard, h: advH }
+    y += advH + GROUP_GAP
   }
-  const mainH = H_ROWS3
-  // does the pane have room for an agent's card under the main one? Not: the main card carries the hand-over itself
-  const cardRoom = f.agents && Math.floor((spaceRows - (y + mainH + linkH) - tilesKeep(view, wCard)) / (H_AGENT + linkH)) >= 1
-  // the one-line slot below stands in for a card that does not fit; the main card carries the hand-over only when even that has no room
-  const stripRoom = f.agents && spaceRows - (y + mainH + linkH) - tilesKeep(view, wCard) >= CH + 2 * INSET_Y + GROUP_GAP
-  mainCard(img, left, y, wCard, mainH, view, now, f.agents && !cardRoom && !stripRoom)
-  y += mainH
+  const room = spaceRows - (y + H_ROWS3 + GROUP_GAP) - tilesKeep(view, wCard)
+  mainCard(img, left, y, wCard, H_ROWS3, view, now, f.agents && room < CH + 2 * INSET_Y + GROUP_GAP)
+  at.main = { x: left, y, w: wCard, h: H_ROWS3 }
+  y += H_ROWS3 + GROUP_GAP
 
   // agents: a fixed number of slots, from the pane alone (two in a tall pane, else one). An agent that
   // appears takes a slot; it does not add a card.
   if (f.agents) {
-    y += linkH
     const subH = H_AGENT
-    const slots = Math.min(rows >= 56 ? 2 : 1, Math.max(0, Math.floor((spaceRows - y - tilesKeep(view, wCard)) / (subH + linkH))))
+    const slots = Math.min(rows >= 56 ? 2 : 1, Math.max(0, Math.floor((spaceRows - y - tilesKeep(view, wCard)) / (subH + GROUP_GAP))))
     const shown = pickAgents(view.agents, slots)
     shownAgents = [...new Set([...shownAgents, ...shown.map((a) => a.id)])]
-    // No room for a whole card: a one-line slot, so the chain from the main card is there with an agent or without, and
-    // the pane's size alone decides it. The files card, when the picture draws it, keeps its minimum.
+    // No room for a whole card: a one-line slot, there with an agent or without, so the pane's size alone decides it
     const stripH = CH + 2 * INSET_Y
     if (slots === 0 && spaceRows - y - tilesKeep(view, wCard) >= stripH + GROUP_GAP) {
       const a = pickAgents(view.agents, 1)[0]
-      handOverLink(img, lineX, y - linkH, y, a, view, now)
       agentStrip(img, left, y, wCard, stripH, a, now)
       if (a) shownAgents = [...new Set([...shownAgents, a.id])]
-      y += stripH + linkH
+      if (a && a.status === 'running') at.agents = [{ x: left, y, w: wCard, h: stripH, color: accentOf(a.kind) }]
+      y += stripH + GROUP_GAP
     }
     for (let i = 0; i < slots; i++) {
       const a = shown[i]
       if (a) {
-        handOverLink(img, lineX, y - linkH, y, a, view, now)
         agentCard(img, left, y, wCard, subH, a, now)
-      } else {
-        handOverLink(img, lineX, y - linkH, y, null, view, now, i === 0)
-        emptySlot(img, left, y, wCard, subH, i === 0 && view.agents.length === 0 ? 'no subagents running' : 'free subagent slot')
-      }
-      y += subH + linkH
+        if (a.status === 'running') (at.agents = at.agents || []).push({ x: left, y, w: wCard, h: subH, color: accentOf(a.kind) })
+      } else emptySlot(img, left, y, wCard, subH, i === 0 && view.agents.length === 0 ? 'no subagents running' : 'free subagent slot')
+      y += subH + GROUP_GAP
     }
-    y -= linkH - GROUP_GAP
-  } else {
-    y += GROUP_GAP
   }
 
   // The files and the scripts in what remains: side by side as two tiles of one height when the pane is wide enough for
@@ -1442,6 +1425,8 @@ function stackGraph(img, view, now, cols, rows, y0) {
       const half = Math.floor((wCard - GROUP_GAP) / 2)
       docsCard(img, left, y, half, h, view, true)
       scriptsCard(img, left + half + GROUP_GAP, y, wCard - half - GROUP_GAP, h, view)
+      at.files = { x: left, y, w: half, h }
+      at.scripts = { x: left + half + GROUP_GAP, y, w: wCard - half - GROUP_GAP, h }
       y += h
     }
   } else {
@@ -1451,6 +1436,7 @@ function stackGraph(img, view, now, cols, rows, y0) {
       const docH = Math.min(7 * CH, Math.floor(spaceRows - y - (showScripts && spaceRows - y >= 2 * DOCS_MIN + GROUP_GAP ? DOCS_MIN + GROUP_GAP : 0)))
       if (docH >= DOCS_MIN) {
         docsCard(img, left, y, wCard, docH, view)
+        at.files = { x: left, y, w: wCard, h: docH }
         y += docH
       }
     }
@@ -1459,10 +1445,17 @@ function stackGraph(img, view, now, cols, rows, y0) {
       if (sH >= DOCS_MIN) {
         y += GROUP_GAP
         scriptsCard(img, left, y, wCard, sH, view)
+        at.scripts = { x: left, y, w: wCard, h: sH }
         y += sH
       }
     }
   }
+
+  // the calls under way, each from the main card to what it is using
+  if (at.advisor && view.advisor.status === 'consulting') callLink(img, at.main, at.advisor, 'right', C.purple, now)
+  for (const a of at.agents || []) callLink(img, at.main, a, 'right', a.color, now)
+  if (at.files && calls.files) callLink(img, at.main, at.files, 'left', C.blue, now)
+  if (at.scripts && calls.scripts) callLink(img, at.main, at.scripts, 'right', C.green, now)
   return Math.ceil((y + 8) / CH)
 }
 

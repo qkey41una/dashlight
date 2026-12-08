@@ -73,6 +73,7 @@ function freshState() {
     shellsSeeded: false,
     cmds: [],
     evicted: new Set(),
+    called: { files: -Infinity, scripts: -Infinity },
     fileTotals: { read: 0, write: 0 },
     fileLog: new Map(),
     listOpen: new Set(),
@@ -496,6 +497,14 @@ export async function replayHistory($) {
       state.cmds = [...state.cmds, ...live.filter((c) => !have.has(c.id))].sort((a, b) => a.at - b.at)
       while (state.cmds.length > MAX_CMDS) state.listOpen.delete('cmd:' + state.cmds.shift().id)
     }
+    // the log under the picture, from the same reads and commands, so a reload does not leave it empty
+    if (state.log.length === 0) {
+      const past = [
+        ...r.files.map((f) => ({ at: f.at || now, text: (f.kind === 'write' ? 'Edit ' : 'Read ') + baseName(f.path), kind: f.kind === 'write' ? 'edit' : 'info', who: f.kind === 'write' ? 'update' : 'main', path: f.path })),
+        ...r.cmds.map((c) => ({ at: c.at || now, text: 'Bash ' + clean(c.command.replace(/\s+/g, ' '), 28) + (c.failed ? '  failed' : '  done'), kind: c.failed ? 'error' : 'info', who: 'main' })),
+      ].sort((a, b) => a.at - b.at)
+      for (const l of past.slice(-12)) say(l.at, l.who, l.text, l.kind, l.path)
+    }
     if (state.changes.files.size === 0) {
       for (const ed of r.edits) {
         const lines = patchLines(ed.tool, ed.out)
@@ -755,6 +764,7 @@ export async function onStepDone($, e, result) {
 // does; a subagent's calls show on its own card.
 export async function onToolStart($, e) {
   const now = await $.clock.now()
+  noteCall(e, now)
   // a skill that forks starts an agent no agent.spawn announces: look at the agent list shortly after, and again
   if (e.tool === 'Skill') {
     $.clock.after(600, () => quiet(refreshAgents($)))
@@ -795,6 +805,7 @@ export function patchLines(tool, out) {
 // The call finished (or threw: `result` is undefined then)
 export async function onToolEnd($, e, result) {
   const now = await $.clock.now()
+  noteCall(e, now)
   const denied = isDenied(result)
   const failed = result === undefined || (!denied && result && result.isError === true)
   const text = describe(e)
@@ -1024,6 +1035,19 @@ function fileLogView(st) {
   }
   const items = newest.slice(0, LIST_SHOWN).map((f) => ({ key: 'file:' + f.path, path: f.path, kind: f.kind, count: f.count, at: f.at, open: st.listOpen.has('file:' + f.path) }))
   return { total: newest.length, read, write, open: st.listOpen.has('sec:files'), items, more: Math.max(0, newest.length - items.length) }
+}
+
+// What the main loop is using right now: the files (read, searched, written) or a command. Kept lit a moment after it
+// ends, since a read is over before a frame could show it
+const CALL_LINGER_MS = 1500
+const CALL_KIND = { Read: 'files', Grep: 'files', Glob: 'files', Edit: 'files', Write: 'files', MultiEdit: 'files', NotebookEdit: 'files', Bash: 'scripts' }
+function noteCall(e, now) {
+  if (e.agentId === undefined && CALL_KIND[e.tool]) state.called[CALL_KIND[e.tool]] = now
+}
+function callsView(st, now) {
+  const running = [...st.tools.running.values()]
+  const lit = (kind) => now - st.called[kind] < CALL_LINGER_MS || running.some((t) => CALL_KIND[t.name] === kind)
+  return { files: lit('files'), scripts: lit('scripts') }
 }
 
 // The file a call names, when it names it in full
@@ -1581,6 +1605,7 @@ export function viewOf(st, now) {
     breakdown: breakdownView(st),
     shells: shellsView(st, now),
     cmdLog: cmdsView(st, now),
+    calls: callsView(st, now),
     fileLog: fileLogView(st),
     agentLog: agentLogView(st),
     mode: st.mode,
@@ -1616,6 +1641,7 @@ function currentView(now) {
 function needsAnimation(v, now) {
   if (demoStart !== null) return true
   if (v.attention) return true // waiting for the person: the card pulses until they answer
+  if (v.calls && (v.calls.files || v.calls.scripts)) return true // until the line of a call has been taken away
   // A tool that is running is always real work, however long it takes; anything else that looks
   // busy is given up on after ten quiet minutes, so a lost event cannot keep the timer alive
   if (v.tools.running.length > 0) return true
