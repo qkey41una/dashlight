@@ -41,6 +41,13 @@ const DOCS_MIN = 2 * CH + 2 * INSET_Y
 const LABEL_COL = 8 * CW
 export const H_AGENT = 3 * CH + (CH - 4) + 2 * INSET_Y // three rows and a row of chips: 108
 
+// "since 10:45": when it started, by the clock on the wall. Nothing for a time that is not a real date
+export function sinceText(at) {
+  if (!Number.isFinite(at) || at < 1e12) return ''
+  const d = new Date(at)
+  return 'since ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
+}
+
 // ------------------------------------------------------------------ small pieces
 
 // The time of the picture being drawn, for the parts that move on their own (a card's travelling edge)
@@ -1024,8 +1031,9 @@ function advisorCard(img, x, y, w, h, view, now, compact, tight) {
 }
 
 function agentCard(img, x, y, w, h, a, now) {
-  const accent = accentOf(a.kind)
   const active = a.status === 'running'
+  const held = active && a.waiting === true
+  const accent = held ? C.amber : accentOf(a.kind)
   card(img, x, y, w, h, accent, active)
   const r1 = y + INSET_Y
   statusDot(img, x, r1, accent, active, now)
@@ -1042,10 +1050,13 @@ function agentCard(img, x, y, w, h, a, now) {
     metaW += textWidth(costText) + CW
   }
   text(img, fit(a.label + (w >= 30 * CW ? ' · ' + a.role : ''), w - TEXT_X - INSET_X - metaW), x + TEXT_X, r1, C.text, 1, true)
-  text(img, fit(a.role + ' · ' + a.task, w - TEXT_X - INSET_X), x + TEXT_X, r1 + CH, C.soft)
+  const since = active ? sinceText(a.startedAt) : ''
+  const sinceW = since ? textWidth(since) + 2 * CW : 0
+  if (since) text(img, since, x + w - INSET_X - textWidth(since), r1 + CH, C.dim)
+  text(img, fit(a.role + ' · ' + a.task, w - TEXT_X - INSET_X - sinceW), x + TEXT_X, r1 + CH, C.soft)
   const sg = a.status === 'running' ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
   const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
-  text(img, fit(sg + ' ' + a.detail, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 2 * CH, color)
+  text(img, fit(sg + ' ' + (held ? 'waiting · ' : '') + a.detail, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 2 * CH, color)
   // an agent with no chips shows its latest command, else its latest file, on that row
   const lastCmd = a.cmds && a.cmds.length ? a.cmds[a.cmds.length - 1] : null
   const lastFile = a.files && a.files.length ? a.files[a.files.length - 1] : null
@@ -1195,8 +1206,9 @@ function agentStrip(img, x, y, w, h, a, now) {
     emptySlot(img, x, y, w, h, 'no subagents running')
     return
   }
-  const accent = accentOf(a.kind)
   const active = a.status === 'running'
+  const held = active && a.waiting === true
+  const accent = held ? C.amber : accentOf(a.kind)
   card(img, x, y, w, h, accent, active)
   const r1 = y + INSET_Y
   statusDot(img, x, r1, accent, active, now)
@@ -1208,13 +1220,18 @@ function agentStrip(img, x, y, w, h, a, now) {
   // then what it was asked (the command or the task, as claude-hud writes it) and what it is doing now
   let left = w - TEXT_X - INSET_X - nameW
   let cx = x + TEXT_X + nameW
+  const since = active ? sinceText(a.startedAt) : ''
+  if (since && left > textWidth(since) + 14 * CW) {
+    text(img, since, x + w - INSET_X - textWidth(since), r1, C.dim)
+    left -= textWidth(since) + 2 * CW
+  }
   if (a.task && a.task !== a.label && left > 30 * CW) {
     const t = fit(a.task, Math.min(left - 8 * CW, 22 * CW))
     text(img, t, cx, r1, C.dim)
     cx += textWidth(t) + 2 * CW
     left -= textWidth(t) + 2 * CW
   }
-  if (left > 4 * CW) text(img, fit(sg + ' ' + (a.detail || a.status), left), cx, r1, color)
+  if (left > 4 * CW) text(img, fit(sg + ' ' + (held ? 'waiting · ' : '') + (a.detail || a.status), left), cx, r1, color)
 }
 
 // Which agents to draw when there is room for only n: the running ones, then the newest,

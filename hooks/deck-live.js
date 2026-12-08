@@ -1,7 +1,7 @@
 // The live agent dashboard: keeps the session's state, updates it from real events, turns it into
 // the plain "view" the picture draws (the demo builds the same view), and builds the pane.
 // Every function that takes `$` only reads or draws; none changes what a tool, turn or agent does.
-import { drawDeckImage, STRIP_ROWS, cachePill, shortSpan, modeText, modeColor } from './deck-img.js'
+import { drawDeckImage, STRIP_ROWS, cachePill, shortSpan, modeText, modeColor, sinceText } from './deck-img.js'
 import { textRows, digestRows } from './deck-text.js'
 import { COLORS, settings, hex } from './settings.js'
 import { demoState, DEMO_SECONDS } from './deck-demo.js'
@@ -1404,7 +1404,7 @@ export async function refreshAgents($) {
     // get a card here, as they do in claude-hud; they end when the list says so or drops them
     const now = await $.clock.now()
     for (const info of list) {
-      if (!state.agents.some((x) => x.id === info.id) && !state.evicted.has(info.id) && info.status === 'running' && info.kind === 'local_agent') {
+      if (!state.agents.some((x) => x.id === info.id) && !state.evicted.has(info.id) && (info.status === 'running' || info.status === 'waiting') && info.kind === 'local_agent') {
         const kind = kindOf(info.model || '', info.type || '')
         // named for what it is (code-review), as claude-hud does
         state.agents.push({ id: info.id, kind, label: clean(info.type || info.name || 'agent', 14), role: prettyModel(info.model || ''), status: 'running', task: clean(info.description || info.name || info.type || 'agent', 60), detail: 'running', chips: [], steps: 0, tokens: 0, startedAt: Number.isFinite(info.startTime) ? info.startTime : now, adopted: true })
@@ -1426,6 +1426,9 @@ export async function refreshAgents($) {
     for (const info of list) {
       const a = state.agents.find((x) => x.id === info.id)
       if (!a) continue
+      // waiting on something of its own (a shell it started, an answer): still under way, and said so
+      a.waiting = info.status === 'waiting'
+      if (Number.isFinite(info.startTime) && info.startTime > 0) a.startedAt = info.startTime
       if (a.adopted && a.status === 'running' && Number.isFinite(info.tokenCount)) a.tokens = info.tokenCount
       // what it is doing now: the engine's latest progress line for it, as claude-hud shows it
       if (a.adopted && a.status === 'running' && typeof info.label === 'string' && info.label.trim() !== '') a.detail = clean(info.label.replace(/\s+/g, ' '), 80)
@@ -2003,7 +2006,9 @@ export function agentRows(Box, Text, agents) {
   const C = COLORS
   return agents.map((a) => {
     const run = a.status === 'running'
-    const color = run ? C.orange : a.status === 'done' ? C.green : a.status === 'failed' ? C.red : C.dim
+    const held = run && a.waiting === true
+    const color = held ? C.amber : run ? C.orange : a.status === 'done' ? C.green : a.status === 'failed' ? C.red : C.dim
+    const since = run ? sinceText(a.startedAt) : ''
     const name = a.role && a.role !== a.label ? a.label + ' ' + a.role : a.label
     // the name, what it was asked (its command or task), and what it is doing now: as claude-hud writes it
     const asked = a.task && a.task !== a.label && a.task !== name ? a.task : ''
@@ -2017,8 +2022,10 @@ export function agentRows(Box, Text, agents) {
       children: [
         Text({ color: hex(color), children: [run ? '\u25cf' : '\u25cb'] }),
         Text({ bold: true, children: [name] }),
+        ...(held ? [Text({ color: hex(C.amber), children: ['waiting'] })] : []),
         ...(asked ? [Text({ wrap: 'truncate-end', color: hex(C.dim), children: [asked] })] : []),
         ...(doing ? [Text({ wrap: 'truncate-end', color: hex(run ? C.text : C.dim), children: [doing] })] : []),
+        ...(since ? [Text({ color: hex(C.dim), children: [since] })] : []),
       ],
     })
   })

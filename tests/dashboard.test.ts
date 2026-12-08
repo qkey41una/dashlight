@@ -98,7 +98,7 @@ import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolS
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
-import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan, money, modeText, gateShape, INSET_X, INSET_Y, H_ROWS3, H_AGENT } from '../hooks/deck-img.js'
+import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPieces, hudPlan, money, modeText, gateShape, INSET_X, INSET_Y, H_ROWS3, H_AGENT, sinceText } from '../hooks/deck-img.js'
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
@@ -2877,4 +2877,21 @@ test('usage reads as one table: context, what fills it, then each limit on a row
   applyOptions({ show_trends: true })
   expect(settings.features.trends).toBe(true)
   applyOptions({})
+})
+
+test('an agent that is waiting says so, and every running agent says since when', async () => {
+  resetDeck()
+  const started = new Date(2026, 11, 8, 10, 45).getTime()
+  let list: any[] = [{ id: 'f1', kind: 'local_agent', status: 'waiting', type: 'code-review', description: '/code-review', label: 'waiting on 1 shell', model: 'claude-sonnet-5-5', startTime: started, tokenCount: 1 }]
+  const $ = fake$({ agent: { list: async () => list } })
+  await refreshAgents($)
+  const a = snapshot(NOW).agents[0]
+  expect([a.status, a.waiting, sinceText(a.startedAt)]).toEqual(['running', true, 'since 10:45'])
+  const text = agentRows(el('Box'), el('Text'), snapshot(NOW).agents).map(flatNode).join('\n')
+  for (const part of ['code-review', 'waiting', '/code-review', 'waiting on 1 shell', 'since 10:45']) expect(text).toContain(part)
+  // back at work: no longer waiting
+  list = [{ ...list[0], status: 'running', label: 'Reading a file' }]
+  await refreshAgents($)
+  expect(snapshot(NOW).agents[0].waiting).toBe(false)
+  expect(sinceText(500)).toBe('') // not a real date: nothing claimed
 })
