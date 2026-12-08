@@ -2860,3 +2860,15 @@ test('a mid-height pane keeps both tiles', () => {
   const b = drawDeckImage(noCmds, 8000, 62, 24, {}).img.data
   expect(a.length !== b.length || a.some((x: number, i: number) => x !== b[i])).toBe(true) // the scripts tile is there to differ
 })
+
+test('under a session name the header starts one gap down, so the two do not sit on each other', () => {
+  const firstRow = (v: any) => {
+    const { img } = drawDeckImage(v, 8000, 62, 38, {})
+    for (let y = 0; y < img.h; y++) for (let x = 0; x < img.w; x++) if (img.data[(y * img.w + x) * 4 + 3] > 40) return y
+    return -1
+  }
+  const base = { ...demoState(8), sessionName: '' }
+  expect(firstRow({ ...base, sessionName: 'a session' }) - firstRow(base)).toBe(12)
+  // the short strip still reports whole rows
+  expect(Number.isInteger(drawDeckImage({ ...base, sessionName: 'a session' }, 8000, 62, 12, {}).rows)).toBe(true)
+})

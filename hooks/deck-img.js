@@ -921,9 +921,9 @@ function hudCards(img, view, now, x, y, w, plan) {
 }
 
 // The line above the HUD: model, effort, project, branch, how long
-function header(img, view, w) {
+function header(img, view, w, top) {
   let x = SIDE
-  const y = 1
+  const y = top + 1
   if (view.model) x += pill(img, x, y, view.model, { color: C.orange, fill: C.orange, fillAlpha: 0.18, strokeAlpha: 0.9, bold: true, textColor: C.orange }) + 6
   else x += pill(img, x, y, 'model -', { color: C.dim }) + 6
   if (view.effort) {
@@ -1258,12 +1258,14 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   const wide = cols >= 78 && rows >= 36 && settings.features.advisor && settings.features.agents
   const strip = rows < STRIP_ROWS
 
-  header(img, view, W)
-  let y = 1 // rows used so far
+  // the session's name is written above the picture by the pane: one gap between it and the header, as between cards
+  const top = settings.features.session && view.sessionName ? GROUP_GAP : 0
+  header(img, view, W, top)
+  let y = 1 + top / CH // rows used so far
 
   if (strip) {
     // never more rows than the pane has: the picture is cropped to them, and the count must say so
-    const used = Math.min(rows, stripLines(img, view, now, cols, rows, y))
+    const used = Math.min(rows, Math.ceil(stripLines(img, view, now, cols, rows, y))) // whole rows: the top gap is not one
     return { img: crop(img, used), rows: used, agentsShown: shownAgents }
   }
 
@@ -1288,7 +1290,7 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   // Positions from here on are in pixels with a fixed gap, not rounded to text rows: every card is
   // the same distance from the one above
   // the header's pills end two pixels above its row: the first card is one gap under them, as every card is
-  const cardsTop = y * CH - 2 + GROUP_GAP
+  const cardsTop = Math.round(y * CH) - 2 + GROUP_GAP
   y = (cardsTop + hudCards(img, view, now, SIDE, cardsTop, W - 2 * SIDE, plan) + GROUP_GAP) / CH
 
   const graphRows = wide ? wideGraph(img, view, now, cols, rows, y) : stackGraph(img, view, now, cols, rows, y)
