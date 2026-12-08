@@ -2128,10 +2128,14 @@ export async function paneTree($, e) {
   const agentLines = agentRows(Box, Text, runningNoCard(frame.agentsShown).slice(0, reserved))
   const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - agentLines.length - 2)) : 0
   const lines = pickLog(v.log, room)
-  const title = titleRow(Box, Text, v)
+  // The picture sits one column in and keeps a margin of one column inside it, so its cards start two columns in and end
+  // two columns before the edge: the text above and under it is set on the same two lines
+  // (as wide as the picture, not the pane: a pane dragged wider than the picture grows would leave the two apart)
+  const inset = (key, children) => (children.length > 0 ? [Box({ key, flexDirection: 'column', width: frame.columns + 2, paddingLeft: 2, paddingRight: 2, children })] : [])
+  const picture = Box({ key: 'picture', paddingLeft: 1, children: [Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' })] })
   return Box({
     flexDirection: 'column',
-    children: [...title, Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...digest, ...agentLines, ...shellLines, ...logLines(Box, Text, lines, Link)],
+    children: [...inset('above', titleRow(Box, Text, v)), picture, ...inset('below', [...digest, ...agentLines, ...shellLines, ...logLines(Box, Text, lines, Link)])],
   })
 }
 

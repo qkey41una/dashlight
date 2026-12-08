@@ -17,7 +17,10 @@ const docColor = (type) => ({ memory: C.purple, rule: C.amber, skill: C.blue, cl
 const SPIN = ['|', '/', '-', '\\']
 const MAX_ROWS = 64
 const MAX_COLS = 120
-const PAD = 2
+// One margin and one gap for the whole picture: everything (the header, every card, the text the pane writes under it)
+// starts and ends on the same two lines, and cards are GROUP_GAP apart. The margin is one column, so the pane's text
+// can line up with it exactly; a call's line runs down its middle.
+const SIDE = CW
 
 // SPACING. HIG asks for aligned elements and consistent spacing (it names no grid, so these numbers are
 // this picture's own): every card is inset the same on the left and right, the same above the first row and
@@ -32,7 +35,6 @@ const TEXT_X = INSET_X + 16 // the text column of a card that has a status dot h
 const DOT_R = 4.5
 export const H_ROWS3 = 3 * CH + 2 * INSET_Y // a card of three text rows: 90
 // the least a docs card can be: its title row and one entry, with the inset above and below
-const GUTTER = 12
 const TILES_MIN_W = 54 * CW // narrower than this, two tiles side by side have no room for a name
 const DOCS_MIN = 2 * CH + 2 * INSET_Y
 // where the value of a labelled row starts, for every row of the HUD (turn, changes, git): one column, so they line up
@@ -920,7 +922,7 @@ function hudCards(img, view, now, x, y, w, plan) {
 
 // The line above the HUD: model, effort, project, branch, how long
 function header(img, view, w) {
-  let x = PAD + 2
+  let x = SIDE
   const y = 1
   if (view.model) x += pill(img, x, y, view.model, { color: C.orange, fill: C.orange, fillAlpha: 0.18, strokeAlpha: 0.9, bold: true, textColor: C.orange }) + 6
   else x += pill(img, x, y, 'model -', { color: C.dim }) + 6
@@ -936,7 +938,7 @@ function header(img, view, w) {
   if (view.switched) x += pill(img, x, y, fit(view.switched.from + ' > ' + view.switched.to, 24 * CW), { color: C.amber, fill: C.amber, fillAlpha: 0.14, textColor: C.amber }) + 6
 
   // From the right: demo tag, cost, duration, branch, project
-  let rx = w - PAD - 2
+  let rx = w - SIDE
   // each right-hand item is drawn only if it leaves a gap before the left group, so they never overlap it
   const roomFor = (t, gap) => rx - textWidth(t) - gap > x + 2 * CW
   if (view.demo && roomFor('demo', 10)) {
@@ -1173,7 +1175,7 @@ const tilesKeep = (view, w) => {
 function callLink(img, from, to, side, color, now) {
   const right = side === 'right'
   const sx = right ? from.x + from.w : from.x
-  const gx = right ? sx + GUTTER - 5 : sx - GUTTER + 5
+  const gx = right ? sx + SIDE / 2 : sx - SIDE / 2
   const sy = from.y + Math.floor(from.h / 2)
   const ex = right ? to.x + to.w : to.x
   const ty = to.y + Math.min(Math.floor(to.h / 2), INSET_Y + Math.floor(CH / 2))
@@ -1268,7 +1270,7 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   // A big banner only when there is plenty of height to spare
   if (rows >= 54 && settings.features.banner) {
     const S = Math.max(3, Math.min(6, Math.floor((W * 0.55) / 35)))
-    const bh = banner(img, PAD + 4, y * CH + 8, S)
+    const bh = banner(img, SIDE, y * CH + 8, S)
     y += Math.ceil((bh + 14) / CH)
   }
 
@@ -1282,12 +1284,12 @@ export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   // the setup row (what is configured, the cache) is two rows and the least urgent card: in a pane with the height for it
   // it is given its own room, so it is there in a real session as it is in the demo, and does not go first as the share tightens
   const setupRoom = rows >= 28 && settings.features.env && view.env ? 2 : 0
-  const side = wide ? PAD : PAD + GUTTER
-  const plan = hudPlan(view, now, W - 2 * side, ['usage', 'activity', 'changes', 'setup'], (wide ? 22 : Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58)))) + setupRoom, dense)
+  const plan = hudPlan(view, now, W - 2 * SIDE, ['usage', 'activity', 'changes', 'setup'], (wide ? 22 : Math.max(9, Math.floor(rows * (rows < 36 ? 0.45 : 0.58)))) + setupRoom, dense)
   // Positions from here on are in pixels with a fixed gap, not rounded to text rows: every card is
   // the same distance from the one above
-  const cardsTop = y * CH + 6
-  y = (cardsTop + hudCards(img, view, now, side, cardsTop, W - 2 * side, plan) + GROUP_GAP) / CH
+  // the header's pills end two pixels above its row: the first card is one gap under them, as every card is
+  const cardsTop = y * CH - 2 + GROUP_GAP
+  y = (cardsTop + hudCards(img, view, now, SIDE, cardsTop, W - 2 * SIDE, plan) + GROUP_GAP) / CH
 
   const graphRows = wide ? wideGraph(img, view, now, cols, rows, y) : stackGraph(img, view, now, cols, rows, y)
   const used = Math.min(rows, graphRows)
@@ -1302,16 +1304,16 @@ function wideGraph(img, view, now, cols, rows, y0) {
   const W = img.w
   const advCols = Math.max(28, Math.min(34, Math.round(cols * 0.3)))
   const mainCol = advCols + 7
-  const mainWpx = W - mainCol * CW - PAD
+  const mainWpx = W - mainCol * CW - SIDE
   const top = y0 * CH
   const advActive = view.advisor.status === 'consulting'
   const advH = advisorHeight(view, false, rows < 34)
-  advisorCard(img, PAD, top, advCols * CW, advH, view, now, false, rows < 34)
+  advisorCard(img, SIDE, top, advCols * CW - SIDE, advH, view, now, false, rows < 34)
   mainCard(img, mainCol * CW, top, mainWpx, H_ROWS3, view, now)
 
   const my = top + Math.round(H_ROWS3 / 2)
-  link(img, [[PAD + advCols * CW, my], [mainCol * CW, my]], C.purple, advActive ? 2 : 0, now)
-  if (advActive) text(img, 'consult', PAD + advCols * CW + 6, my - CH - 2, C.purple)
+  link(img, [[advCols * CW, my], [mainCol * CW, my]], C.purple, advActive ? 2 : 0, now)
+  if (advActive) text(img, 'consult', advCols * CW + 6, my - CH - 2, C.purple)
 
   // a fixed number of slots, from the pane's width alone: an agent takes a slot, it never resizes the rest
   const n = mainWpx >= 640 ? 3 : 2
@@ -1356,10 +1358,10 @@ function wideGraph(img, view, now, cols, rows, y0) {
   if (both) {
     // docs take the larger share; the scripts card sits under it, its bottom edge the back card's
     const docsH = Math.min(leftH - GROUP_GAP - DOCS_MIN, Math.max(DOCS_MIN, Math.round((leftH - GROUP_GAP) * 0.6)))
-    docsCard(img, PAD, leftTop, advCols * CW, docsH, view)
-    scriptsCard(img, PAD, leftTop + docsH + GROUP_GAP, advCols * CW, leftH - docsH - GROUP_GAP, view)
-  } else if (leftH >= DOCS_MIN && docsOn()) docsCard(img, PAD, leftTop, advCols * CW, leftH, view) // its bottom edge is the back card's
-  else if (leftH >= DOCS_MIN && scriptsWanted(view)) scriptsCard(img, PAD, leftTop, advCols * CW, leftH, view)
+    docsCard(img, SIDE, leftTop, advCols * CW - SIDE, docsH, view)
+    scriptsCard(img, SIDE, leftTop + docsH + GROUP_GAP, advCols * CW - SIDE, leftH - docsH - GROUP_GAP, view)
+  } else if (leftH >= DOCS_MIN && docsOn()) docsCard(img, SIDE, leftTop, advCols * CW - SIDE, leftH, view) // its bottom edge is the back card's
+  else if (leftH >= DOCS_MIN && scriptsWanted(view)) scriptsCard(img, SIDE, leftTop, advCols * CW - SIDE, leftH, view)
   return Math.ceil(rightBottom / CH) + 1
 }
 
@@ -1367,8 +1369,8 @@ function wideGraph(img, view, now, cols, rows, y0) {
 function stackGraph(img, view, now, cols, rows, y0) {
   const W = img.w
   // a margin on each side is where a call's line runs; it is empty the rest of the time
-  const left = PAD + GUTTER
-  const wCard = W - 2 * left
+  const left = SIDE
+  const wCard = W - 2 * SIDE
   const spaceRows = rows * CH
   const f = settings.features
   let y = y0 * CH
@@ -1420,7 +1422,10 @@ function stackGraph(img, view, now, cols, rows, y0) {
   const showFiles = settings.features.docs
   const showScripts = scriptsWanted(view)
   if (showFiles && showScripts && wCard >= TILES_MIN_W) {
-    const h = Math.min(7 * CH, Math.floor(spaceRows - y))
+    // down to one gap above the picture's end, which falls on a whole row; where that would leave no room for the tiles,
+    // they take the rest instead of going missing
+    const gapped = Math.floor(Math.min(spaceRows, y + 7 * CH + GROUP_GAP) / CH) * CH - GROUP_GAP - y
+    const h = gapped >= DOCS_MIN ? gapped : Math.min(7 * CH, Math.floor(spaceRows - y))
     if (h >= DOCS_MIN) {
       const half = Math.floor((wCard - GROUP_GAP) / 2)
       docsCard(img, left, y, half, h, view, true)
@@ -1441,9 +1446,11 @@ function stackGraph(img, view, now, cols, rows, y0) {
       }
     }
     if (showScripts) {
-      const sH = Math.min(5 * CH, Math.floor(spaceRows - y - GROUP_GAP))
+      // (a gap only after the files card: the card before it has left one already)
+      const gap = at.files ? GROUP_GAP : 0
+      const sH = Math.min(5 * CH, Math.floor(spaceRows - y - gap))
       if (sH >= DOCS_MIN) {
-        y += GROUP_GAP
+        y += gap
         scriptsCard(img, left, y, wCard, sH, view)
         at.scripts = { x: left, y, w: wCard, h: sH }
         y += sH
@@ -1456,17 +1463,17 @@ function stackGraph(img, view, now, cols, rows, y0) {
   for (const a of at.agents || []) callLink(img, at.main, a, 'right', a.color, now)
   if (at.files && calls.files) callLink(img, at.main, at.files, 'left', C.blue, now)
   if (at.scripts && calls.scripts) callLink(img, at.main, at.scripts, 'right', C.green, now)
-  return Math.ceil((y + 8) / CH)
+  return Math.ceil((y + (at.files || at.scripts ? GROUP_GAP : 0)) / CH)
 }
 
 // strip: one line per agent, for very short panes
 function stripLines(img, view, now, cols, rows, y0) {
   const W = img.w
   const limits = settings.features.limits ? (view.limits || []).slice(0, 2) : []
-  bar(img, 2, y0 * CH + 8, W - 4, 6, view.ctx.pct / 100, view.ctx.pct > 80 ? C.red : C.orange)
+  bar(img, SIDE, y0 * CH + 8, W - 2 * SIDE, 6, view.ctx.pct / 100, view.ctx.pct > 80 ? C.red : C.orange)
   let y = y0 + 1
   if (limits.length) {
-    text(img, limits.map((l) => l.label + ' ' + l.pct + '%').join('   '), 2, y * CH, C.dim)
+    text(img, limits.map((l) => l.label + ' ' + l.pct + '%').join('   '), SIDE, y * CH, C.dim)
     y += 1
   }
   const lines = [
@@ -1480,11 +1487,11 @@ function stripLines(img, view, now, cols, rows, y0) {
   const max = Math.max(1, Math.min(lines.length, room))
   lines.slice(0, max).forEach((l, i) => {
     const yy = (y + i) * CH
-    dotAt(img, 8, yy + CH / 2, l.color, l.active, now)
-    text(img, fit(l.name, 12 * CW), 22, yy, l.active ? C.text : C.soft)
-    text(img, fit(l.role, 9 * CW), 22 + 13 * CW, yy, C.dim)
-    text(img, fit((l.active ? SPIN[Math.floor(now / 140) % 4] + ' ' : '. ') + l.status, 12 * CW), 22 + 23 * CW, yy, l.active ? l.color : C.dim)
-    text(img, fit(l.detail, W - 22 - 36 * CW), 22 + 36 * CW, yy, C.dim)
+    dotAt(img, SIDE + DOT_R, yy + CH / 2, l.color, l.active, now)
+    text(img, fit(l.name, 12 * CW), SIDE + 2 * CW, yy, l.active ? C.text : C.soft)
+    text(img, fit(l.role, 9 * CW), SIDE + 15 * CW, yy, C.dim)
+    text(img, fit((l.active ? SPIN[Math.floor(now / 140) % 4] + ' ' : '. ') + l.status, 12 * CW), SIDE + 25 * CW, yy, l.active ? l.color : C.dim)
+    text(img, fit(l.detail, W - 2 * SIDE - 38 * CW), SIDE + 38 * CW, yy, C.dim)
   })
   return y + max + 1
 }

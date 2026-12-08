@@ -1445,12 +1445,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': 'bf9fa1b2:640x968',
-  'dark-64x44-end': 'e911175a:640x968',
-  'light-64x40-run': '9e415019:640x836',
-  'dark-50x26-narrow': '8ac2c044:500x572',
-  'dark-64x40-empty': '3ebf9017:640x836',
-  'solid-64x30-run': 'dc940d84:640x660',
+  'dark-64x44-run': '4934164f:640x968',
+  'dark-64x44-end': 'e844ccfe:640x968',
+  'light-64x40-run': 'd6e866fc:640x814',
+  'dark-50x26-narrow': '9d4be132:500x572',
+  'dark-64x40-empty': 'b427f257:640x814',
+  'solid-64x30-run': '5b7614d6:640x660',
   // GOLDEN-END
 }
 
@@ -2830,4 +2830,33 @@ test('cell_ratio is kept between 1.8 and 3, and anything else falls back to 2.55
   const got = [1, 5, 2.2, NaN, undefined].map((cell_ratio) => (applyOptions({ cell_ratio } as any), settings.cellRatio))
   expect(got).toEqual([1.8, 3, 2.2, 2.55, 2.55])
   applyOptions({})
+})
+
+test('one margin: the header and every card start one column in from the left and end one column before the right', () => {
+  // at rest: a working card's glow and a call's line are meant to reach into the margin
+  const base = demoState(8)
+  const idle = { ...base, main: { status: 'idle', task: 'waiting for a task', doneAt: 0 }, agents: [], advisor: { ...base.advisor, status: 'idle' }, attention: null, calls: {}, tools: { ...base.tools, running: [] } }
+  const { img } = drawDeckImage(idle, 8000, 62, 38, {})
+  // the first and last columns of pixels that carry anything, over the whole picture
+  let first = img.w
+  let last = 0
+  for (let y = 0; y < img.h; y++) {
+    for (let x = 0; x < img.w; x++) {
+      if (img.data[(y * img.w + x) * 4 + 3] > 40) {
+        if (x < first) first = x
+        if (x > last) last = x
+      }
+    }
+  }
+  // within a pixel of antialiasing, and the same on both sides
+  expect(Math.abs(first - 10)).toBeLessThanOrEqual(1)
+  expect(Math.abs(img.w - 1 - last - 10)).toBeLessThanOrEqual(1)
+})
+
+test('a mid-height pane keeps both tiles', () => {
+  const v = demoState(8)
+  const noCmds = { ...v, cmdLog: { ...v.cmdLog, total: 0, failed: 0, items: [] } }
+  const a = drawDeckImage(v, 8000, 62, 24, {}).img.data
+  const b = drawDeckImage(noCmds, 8000, 62, 24, {}).img.data
+  expect(a.length !== b.length || a.some((x: number, i: number) => x !== b[i])).toBe(true) // the scripts tile is there to differ
 })
