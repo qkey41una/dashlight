@@ -32,6 +32,7 @@ const TEXT_X = INSET_X + 16 // the text column of a card that has a status dot h
 const DOT_R = 4.5
 export const H_ROWS3 = 3 * CH + 2 * INSET_Y // a card of three text rows: 90
 // the least a docs card can be: its title row and one entry, with the inset above and below
+const TILES_MIN_W = 56 * CW // narrower than this, two tiles side by side have no room for a name
 const DOCS_MIN = 2 * CH + 2 * INSET_Y
 // where the value of a labelled row starts, for every row of the HUD (turn, changes, git): one column, so they line up
 const LABEL_COL = 8 * CW
@@ -1098,7 +1099,7 @@ function agentCard(img, x, y, w, h, a, now) {
 }
 
 // The files Claude has read or written (any kind), newest first
-function docsCard(img, x, y, w, h, view) {
+function docsCard(img, x, y, w, h, view, tile) {
   card(img, x, y, w, h, C.line, false)
   const t = view.docsTotals || { read: 0, write: 0 }
   const top = y + INSET_Y
@@ -1110,6 +1111,18 @@ function docsCard(img, x, y, w, h, view) {
     return
   }
   const kindX = x + INSET_X + 2 * DOT_R + 6 // after the type dot, which sits on the inset
+  if (tile) {
+    // a tile half the pane wide: the dot, the file's own name (green when it was saved) and how many times
+    docs.slice(0, n).forEach((d, i) => {
+      const yy = top + (i + 1) * CH
+      disc(img, x + INSET_X + 3.2, yy + CH / 2, 3.2, docColor(d.type))
+      const count = d.count > 1 ? ' x' + d.count : ''
+      const base = String(d.shown || d.name).split('/').pop()
+      text(img, fit(base, x + w - INSET_X - kindX - count.length * CW), kindX, yy, d.kind === 'write' ? C.green : C.text)
+      if (count) text(img, count, x + w - INSET_X - count.length * CW, yy, C.dim)
+    })
+    return
+  }
   docs.slice(0, n).forEach((d, i) => {
     const yy = top + (i + 1) * CH
     disc(img, x + INSET_X + 3.2, yy + CH / 2, 3.2, docColor(d.type))
@@ -1143,10 +1156,14 @@ function scriptsCard(img, x, y, w, h, view) {
 }
 
 // The room a scripts card may have below the docs card: none when the switch is off or the view has no list
-const scriptsWanted = (view) => settings.features.shells && Boolean(view.cmdLog) && !skipScripts
+const scriptsWanted = (view) => settings.features.shells && Boolean(view.cmdLog)
 
-// What must stay free under the one-line agent slot: the files card (when the picture draws it), else the scripts card
-const keepBelowStrip = (view) => (docsOn() || scriptsWanted(view) ? DOCS_MIN + GROUP_GAP : 0)
+// The room the files and scripts tiles need under the agents: their title and two entries side by side, or the least of
+// each one under the other. Kept back before an agent's card is given room, so the two are always there.
+const tilesKeep = (view, w) => {
+  if (settings.features.docs && scriptsWanted(view)) return (w >= TILES_MIN_W ? 3 * CH + 2 * INSET_Y : 2 * DOCS_MIN + GROUP_GAP) + GROUP_GAP
+  return settings.features.docs || scriptsWanted(view) ? DOCS_MIN + GROUP_GAP : 0
+}
 
 // The line from the main card down to an agent, and its name beside it, treated exactly as the advisor's line above:
 // at rest its dots show in the agent's colour (blue when there is no agent yet) with a dim label, when the main
@@ -1228,16 +1245,11 @@ function crop(img, rows) {
 
 // The ids of the agents the last picture drew a card or a line for: the pane writes the others as text under it
 let shownAgents = []
-// the pane draws the files card itself, as a real box whose paths can be pressed: the picture leaves it out
-let skipDocs = false
-let skipScripts = false
-const docsOn = () => settings.features.docs && !skipDocs
+const docsOn = () => settings.features.docs
 
 export function drawDeckImage(view, now, colsIn, rowsIn, opts) {
   shownAgents = []
   frameNow = now
-  skipDocs = Boolean(opts && opts.noDocs)
-  skipScripts = Boolean(opts && opts.noScripts)
   const cols = Math.min(MAX_COLS, Math.max(30, colsIn))
   const rows = Math.min(MAX_ROWS, Math.max(6, rowsIn))
   const W = cols * CW
@@ -1380,9 +1392,9 @@ function stackGraph(img, view, now, cols, rows, y0) {
   }
   const mainH = H_ROWS3
   // does the pane have room for an agent's card under the main one? Not: the main card carries the hand-over itself
-  const cardRoom = f.agents && Math.floor((spaceRows - (y + mainH + linkH)) / (H_AGENT + linkH)) >= 1
+  const cardRoom = f.agents && Math.floor((spaceRows - (y + mainH + linkH) - tilesKeep(view, wCard)) / (H_AGENT + linkH)) >= 1
   // the one-line slot below stands in for a card that does not fit; the main card carries the hand-over only when even that has no room
-  const stripRoom = f.agents && spaceRows - (y + mainH + linkH) - keepBelowStrip(view) >= CH + 2 * INSET_Y + GROUP_GAP
+  const stripRoom = f.agents && spaceRows - (y + mainH + linkH) - tilesKeep(view, wCard) >= CH + 2 * INSET_Y + GROUP_GAP
   mainCard(img, left, y, wCard, mainH, view, now, f.agents && !cardRoom && !stripRoom)
   y += mainH
 
@@ -1391,13 +1403,13 @@ function stackGraph(img, view, now, cols, rows, y0) {
   if (f.agents) {
     y += linkH
     const subH = H_AGENT
-    const slots = Math.min(rows >= 56 ? 2 : 1, Math.max(0, Math.floor((spaceRows - y) / (subH + linkH))))
+    const slots = Math.min(rows >= 56 ? 2 : 1, Math.max(0, Math.floor((spaceRows - y - tilesKeep(view, wCard)) / (subH + linkH))))
     const shown = pickAgents(view.agents, slots)
     shownAgents = [...new Set([...shownAgents, ...shown.map((a) => a.id)])]
     // No room for a whole card: a one-line slot, so the chain from the main card is there with an agent or without, and
     // the pane's size alone decides it. The files card, when the picture draws it, keeps its minimum.
     const stripH = CH + 2 * INSET_Y
-    if (slots === 0 && spaceRows - y - keepBelowStrip(view) >= stripH + GROUP_GAP) {
+    if (slots === 0 && spaceRows - y - tilesKeep(view, wCard) >= stripH + GROUP_GAP) {
       const a = pickAgents(view.agents, 1)[0]
       handOverLink(img, lineX, y - linkH, y, a, view, now)
       agentStrip(img, left, y, wCard, stripH, a, now)
@@ -1420,22 +1432,35 @@ function stackGraph(img, view, now, cols, rows, y0) {
     y += GROUP_GAP
   }
 
-  // docs in what remains
-  if (docsOn()) {
-    // as tall as what is left, up to seven rows; shown as long as the title and one entry fit with the inset
-    const docH = Math.min(7 * CH, Math.floor(spaceRows - y))
-    if (docH >= DOCS_MIN) {
-      docsCard(img, left, y, wCard, docH, view)
-      y += docH
+  // The files and the scripts in what remains: side by side as two tiles of one height when the pane is wide enough for
+  // both, one under the other when it is not. Both are always there, whatever the session is doing: nothing swaps.
+  const showFiles = settings.features.docs
+  const showScripts = scriptsWanted(view)
+  if (showFiles && showScripts && wCard >= TILES_MIN_W) {
+    const h = Math.min(7 * CH, Math.floor(spaceRows - y))
+    if (h >= DOCS_MIN) {
+      const half = Math.floor((wCard - GROUP_GAP) / 2)
+      docsCard(img, left, y, half, h, view, true)
+      scriptsCard(img, left + half + GROUP_GAP, y, wCard - half - GROUP_GAP, h, view)
+      y += h
     }
-  }
-  // scripts under it, in what remains after the docs card, up to five rows
-  if (scriptsWanted(view)) {
-    const sH = Math.min(5 * CH, Math.floor(spaceRows - y - GROUP_GAP))
-    if (sH >= DOCS_MIN) {
-      y += GROUP_GAP
-      scriptsCard(img, left, y, wCard, sH, view)
-      y += sH
+  } else {
+    if (showFiles) {
+      // as tall as what is left, up to seven rows; shown as long as the title and one entry fit with the inset
+      // (one under the other: the files card leaves the scripts card its least)
+      const docH = Math.min(7 * CH, Math.floor(spaceRows - y - (showScripts && spaceRows - y >= 2 * DOCS_MIN + GROUP_GAP ? DOCS_MIN + GROUP_GAP : 0)))
+      if (docH >= DOCS_MIN) {
+        docsCard(img, left, y, wCard, docH, view)
+        y += docH
+      }
+    }
+    if (showScripts) {
+      const sH = Math.min(5 * CH, Math.floor(spaceRows - y - GROUP_GAP))
+      if (sH >= DOCS_MIN) {
+        y += GROUP_GAP
+        scriptsCard(img, left, y, wCard, sH, view)
+        y += sH
+      }
     }
   }
   return Math.ceil((y + 8) / CH)

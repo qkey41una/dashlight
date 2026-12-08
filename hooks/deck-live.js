@@ -72,7 +72,6 @@ function freshState() {
     shellOpen: new Set(),
     shellsSeeded: false,
     cmds: [],
-    activityOpen: '',
     evicted: new Set(),
     fileTotals: { read: 0, write: 0 },
     fileLog: new Map(),
@@ -225,8 +224,9 @@ export function isDenied(result) {
   return Boolean(result) && result.deny !== undefined && result.deny !== null && result.deny !== false
 }
 
-function say(now, who, text, kind) {
-  state.log.push({ at: now, who, text: clean(text, 200), kind: kind || 'info' })
+function say(now, who, text, kind, path) {
+  // a path that holds something to mask is not made a link: the address would print it
+  state.log.push({ at: now, who, text: clean(text, 200), kind: kind || 'info', ...(path && redact(path) === path ? { path } : {}) })
   if (state.log.length > MAX_LOG) state.log.splice(0, state.log.length - MAX_LOG)
 }
 
@@ -868,7 +868,16 @@ export async function onToolEnd($, e, result) {
   const who = e.agentId === undefined ? 'main' : (cardOf(e.agentId) && cardOf(e.agentId).kind) || 'agent'
   if (denied) say(now, who, text + '  denied', 'error')
   else if (failed) say(now, who, text + '  failed', 'error')
-  else if (edit) say(now, 'update', text, 'edit')
+  else if (edit) say(now, 'update', text, 'edit', filePathOf(e))
+  // what the main loop read and ran is told here too, the files as links to their folders
+  else if (e.agentId === undefined && e.tool === 'Read') say(now, 'main', text, 'info', filePathOf(e))
+  else if (e.agentId === undefined && e.tool === 'Bash') {
+    // one that went to the background has not ended, and an interrupted one did not finish
+    const r = (result && result.result) || {}
+    if (typeof r.backgroundTaskId === 'string') say(now, 'main', text + '  in background', 'info')
+    else if (r.interrupted === true) say(now, 'main', text + '  interrupted', 'error')
+    else say(now, 'main', text + '  done', 'info')
+  }
   await touch($)
 }
 
@@ -1015,6 +1024,12 @@ function fileLogView(st) {
   }
   const items = newest.slice(0, LIST_SHOWN).map((f) => ({ key: 'file:' + f.path, path: f.path, kind: f.kind, count: f.count, at: f.at, open: st.listOpen.has('file:' + f.path) }))
   return { total: newest.length, read, write, open: st.listOpen.has('sec:files'), items, more: Math.max(0, newest.length - items.length) }
+}
+
+// The file a call names, when it names it in full
+function filePathOf(e) {
+  const p = e.file_path || e.notebook_path
+  return typeof p === 'string' && p.startsWith('/') ? p : null
 }
 
 function docType(path) {
@@ -1566,7 +1581,6 @@ export function viewOf(st, now) {
     breakdown: breakdownView(st),
     shells: shellsView(st, now),
     cmdLog: cmdsView(st, now),
-    activityOpen: st.activityOpen,
     fileLog: fileLogView(st),
     agentLog: agentLogView(st),
     mode: st.mode,
@@ -1595,8 +1609,7 @@ export function viewOf(st, now) {
 function currentView(now) {
   // The demo plays two passes and ends, so closing its pane never leaves it running
   if (demoStart !== null && now - demoStart > 2 * DEMO_SECONDS * 1000) demoStart = null
-  // (which list is open is the person's own choice, in the demo as in a session)
-  if (demoStart !== null) return { ...demoState(((now - demoStart) / 1000) % DEMO_SECONDS), activityOpen: state.activityOpen }
+  if (demoStart !== null) return demoState(((now - demoStart) / 1000) % DEMO_SECONDS)
   return viewOf(state, now)
 }
 
@@ -1621,8 +1634,8 @@ function stopTimer() {
   }
 }
 
-function frameSource(v, now, cols, avail, opts) {
-  const { img, rows, agentsShown } = drawDeckImage(v, now, cols, avail, opts)
+function frameSource(v, now, cols, avail) {
+  const { img, rows, agentsShown } = drawDeckImage(v, now, cols, avail)
   const png = encodePng(img.data, img.w, img.h)
   return { source: { png: toBase64(png) }, rows, columns: Math.round(img.w / CW), agentsShown }
 }
@@ -1747,7 +1760,17 @@ function rendererNow() {
 }
 
 // The event log rows, as text. Used under the picture, and in text mode. What the user typed is not in them.
-function logLines(Box, Text, lines) {
+// The latest `room` lines. Reads and commands come in numbers, so the latest error among the recent lines is kept in
+// place of the oldest one shown, rather than being pushed out by them
+export function pickLog(log, room) {
+  if (room <= 0) return []
+  const lines = log.slice(-room)
+  if (room < 2 || lines.some((l) => l.kind === 'error')) return lines
+  const err = log.slice(-20).reverse().find((l) => l.kind === 'error')
+  return err ? [err, ...lines.slice(1)] : lines
+}
+
+function logLines(Box, Text, lines, Link) {
   return lines.map((l, i) =>
     Box({
       key: 'log-' + i,
@@ -1755,7 +1778,7 @@ function logLines(Box, Text, lines) {
       columnGap: 1,
       children: [
         Text({ color: hex(whoColor(l.who)), children: [('● ' + l.who).padEnd(10).slice(0, 10)] }),
-        Text({ wrap: 'truncate-end', color: l.kind === 'error' ? hex(COLORS.red) : l.kind === 'done' ? hex(COLORS.green) : l.kind === 'edit' ? hex(COLORS.amber) : l.kind === 'info' ? hex(COLORS.dim) : undefined, children: [l.text] }),
+        Text({ wrap: 'truncate-end', color: l.kind === 'error' ? hex(COLORS.red) : l.kind === 'done' ? hex(COLORS.green) : l.kind === 'edit' ? hex(COLORS.amber) : l.kind === 'info' ? hex(COLORS.dim) : undefined, children: [l.path && Link ? Link({ href: folderHref(l.path), label: l.text }) : l.text] }),
       ],
     }),
   )
@@ -1913,103 +1936,9 @@ function folderHref(path) {
   return 'file://' + dir.split('/').map(encodeURIComponent).join('/')
 }
 
-// The dot in front of a file, by what it is (memory, rule, skill, CLAUDE.md, anything else)
-function docDot(path) {
-  const C = COLORS
-  return { memory: C.purple, rule: C.amber, skill: C.blue, claude: C.orange }[docType(path)] || C.soft
-}
-
-// The list of what Claude has read and saved, or what it has run, opened from the pill for it in the picture's setup
-// row (the picture is the same with it closed). Not a picture, so every row can be pressed: a file opens its folder (a
-// link, which the terminal opens on Cmd+click), a command opens to its output. Its height comes from the pane alone
-// (`shown` rows), plus what an opened command adds.
-export const ACTIVITY_SHOWN = 3
-export const activityShownFor = (bodyRows) => (bodyRows >= 26 ? ACTIVITY_SHOWN : bodyRows >= 18 ? 2 : 1)
-// What the last list built: how many rows it is, so the pane reserves exactly that much
-let activityRows = 0
-export function activityBox(Box, Text, Button, Link, v, cols, shown = ACTIVITY_SHOWN) {
-  const C = COLORS
-  const seg = v.activityOpen
-  const files = seg === 'files' && settings.features.docs && v.fileLog && Link ? v.fileLog : null
-  const cmds = seg === 'scripts' && settings.features.shells && v.cmdLog ? v.cmdLog : null
-  if (!files && !cmds) return null
-  const t = v.docsTotals || (files ? { read: files.read, write: files.write } : { read: 0, write: 0 })
-  const title = files ? 'Files \u00b7 ' + t.read + ' read \u00b7 ' + t.write + ' saved' : 'Scripts \u00b7 ' + cmds.total + ' run' + (cmds.failed > 0 ? ' \u00b7 ' + cmds.failed + ' failed' : '')
-  const rows = [Text({ key: 'ac-t', wrap: 'truncate-end', color: hex(C.soft), bold: true, children: [title] })]
-  if (files) {
-    for (let i = 0; i < shown; i++) {
-      const it = files.items[i]
-      if (!it) {
-        rows.push(Text({ key: 'ac-' + i, color: hex(C.dim), children: [i === 0 && files.total === 0 ? 'No files read yet' : ' '] }))
-        continue
-      }
-      const name = printable(it.path.split('/').filter((p) => p !== '').pop() || it.path)
-      const dir = printable(homePath(it.path.replace(/\/[^/]*$/, '') || '/'))
-      const w = it.kind === 'write'
-      // the file's own name first and strong, the folder after it and fainter: what it is, then where it is
-      rows.push(
-        Box({
-          key: 'ac-' + i,
-          flexDirection: 'row',
-          columnGap: 1,
-          height: 1,
-          children: [
-            Box({ flexShrink: 0, children: [Text({ color: hex(docDot(it.path)), children: ['\u25cf'] })] }),
-            Box({ flexShrink: 1, flexGrow: 1, children: [Text({ wrap: 'truncate-end', children: [Link({ href: folderHref(it.path), children: [Text({ bold: true, children: [name] }), Text({ color: hex(C.dim), children: ['  ' + dir] })] })] })] }),
-            Box({ flexShrink: 0, children: [Text({ color: hex(w ? C.green : C.dim), children: [(w ? 'saved' : '') + (it.count > 1 ? (w ? ' ' : '') + '\u00d7' + it.count : '')] })] }),
-          ],
-        }),
-      )
-    }
-  } else {
-    for (let i = 0; i < Math.max(1, shown); i++) {
-      const it = cmds.items[i]
-      if (!it) {
-        rows.push(Text({ key: 'ac-' + i, color: hex(C.dim), children: [i === 0 && cmds.total === 0 ? 'No commands yet' : ' '] }))
-        continue
-      }
-      const color = it.status === 'running' ? C.orange : it.status === 'failed' ? C.red : C.green
-      const mark = it.status === 'running' ? '\u25d0' : it.status === 'failed' ? '\u2717' : '\u2713'
-      rows.push(
-        Button({
-          key: 'dashlight-list:' + it.key,
-          plain: true,
-          onPress: noop,
-          children: [Text({ color: hex(color), children: [it.open ? '\u25be ' : mark + ' '] }), Text({ wrap: 'truncate-end', children: [it.command.split('\n')[0]] })],
-        }),
-      )
-      if (it.open) {
-        for (const [j, l] of it.command.split('\n').slice(1, 6).entries()) rows.push(Text({ key: 'ac-' + i + '-c' + j, wrap: 'truncate-end', children: ['  ' + l] }))
-        for (const [j, l] of it.out.entries()) rows.push(Text({ key: 'ac-' + i + '-o' + j, wrap: 'truncate-end', color: hex(C.dim), children: ['  ' + l] }))
-        if (it.out.length === 0 && it.status !== 'running') rows.push(Text({ key: 'ac-' + i + '-n', color: hex(C.dim), children: ['  No output'] }))
-      }
-    }
-  }
-  activityRows = rows.length
-  return Box({ key: 'activity', flexDirection: 'column', children: rows })
-}
-
-// The two controls that open the lists of what was read and what was run, as one plain line under the picture: a
-// picture cannot be pressed, and a button laid over it shows as a block, so they are text. The open one is filled.
-export function openersRow(Box, Text, Button, v) {
-  const C = COLORS
-  const seg = (key, label, count, on) => Button({ key: 'dashlight-list:seg:' + key, plain: true, onPress: noop, children: [Text({ bold: on, inverse: on, color: on ? undefined : hex(C.soft), children: [' ' + label + ' ' + count + ' '] })] })
-  const kids = []
-  if (settings.features.docs && v.fileLog) kids.push(seg('files', 'Files', v.fileLog.total, v.activityOpen === 'files'))
-  if (settings.features.shells && v.cmdLog) kids.push(seg('scripts', 'Scripts', v.cmdLog.total, v.activityOpen === 'scripts'))
-  return kids.length > 0 ? [Box({ key: 'openers', flexDirection: 'row', columnGap: 1, children: kids })] : []
-}
-
 // A press on one of the shell lines, or on the scripts and files lists
 export async function onShellPress($, element) {
   if (typeof element !== 'string') return false
-  if (element.startsWith('dashlight-list:seg:')) {
-    // an opener under the picture: open its list, or close it when it is the one open
-    const want = element === 'dashlight-list:seg:scripts' ? 'scripts' : 'files'
-    state.activityOpen = state.activityOpen === want ? '' : want
-    await touch($)
-    return true
-  }
   if (element.startsWith('dashlight-list:')) {
     await toggleList($, element.slice('dashlight-list:'.length))
     return true
@@ -2129,30 +2058,24 @@ export async function paneTree($, e) {
     const shellLines = [...shellsTree(Box, Text, Button, v), ...listsTree(Box, Text, Button, v, Link)]
     const room = Math.max(0, Math.min(8, bodyRows - rows.length - shellLines.length - 2))
     const lines = settings.features.log && room > 0 ? v.log.slice(-room) : []
-    return Box({ flexDirection: 'column', children: [...rows, ...shellLines, ...logLines(Box, Text, lines)] })
+    return Box({ flexDirection: 'column', children: [...rows, ...shellLines, ...logLines(Box, Text, lines, Link)] })
   }
 
   // the event lines are few now (errors, edits, models): a small share of the pane, the rest is the picture's
-  const textRowsWanted = settings.features.log ? Math.max(3, Math.min(5, Math.floor(bodyRows * 0.1))) : 1
+  const textRowsWanted = settings.features.log ? Math.max(3, Math.min(6, Math.floor(bodyRows * 0.12))) : 0
   // the picture has a card for the files, the scripts and each agent: only the background shells stay as pressable lines
   const shellLines = shellsTree(Box, Text, Button, v)
-  // the event lines come after the picture and take what it leaves: only one row is kept back for them, so the picture
-  // (and the setup row in it) is not shortened for lines that are mostly not there
-  const availBase = bodyRows - 1 - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)
+  // the log's rows are kept back: it is where what was read and run is told, under the picture
+  const availBase = bodyRows - textRowsWanted - 1 - shellLines.length - (settings.features.session && v.sessionName ? 1 : 0)
   // A short pane's picture is only the header, the gauges and the cast: what it has no room for goes under it as a
   // digest, whose rows come out of the picture's height, so the whole still fits the pane
   const digest = availBase < STRIP_ROWS ? digestRows({ Box, Text }, v) : []
-  // the lines under the picture come out of its height, so the whole still fits the pane: the file links are known
-  // now, the agents the picture had no card for only once it is drawn (a second drawing, one row shorter each)
-  const filesShown = activityShownFor(bodyRows)
-  const filesCard = activityBox(Box, Text, Button, Link, v, cols, filesShown)
-  const fileLines = filesCard ? activityRows : 0 // its title and its lines (and what an opened command adds)
+  // the lines under the picture come out of its height, so the whole still fits the pane: the agents it had no card
+  // for are only known once it is drawn (a second drawing, one row shorter each)
   const runningNoCard = (shown) => (settings.features.agents ? (v.agents || []).filter((a) => a.status === 'running' && !shown.includes(a.id)).slice(0, 3) : [])
-  // the openers line is one row, kept back from the picture whenever there is a list to open
-  const openers = openersRow(Box, Text, Button, v)
-  const avail0 = Math.max(5, Math.min(250, availBase - digest.length - fileLines - openers.length))
+  const avail0 = Math.max(5, Math.min(250, availBase - digest.length))
   let avail = avail0
-  let frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) && v.activityOpen === 'files', noScripts: Boolean(filesCard) && v.activityOpen === 'scripts' })
+  let frame = frameSource(v, now, cols, avail)
   // a shorter picture may carry fewer cards: draw again until the rows reserved cover the agents it left out
   let reserved = 0
   for (let pass = 0; pass < 3; pass++) {
@@ -2160,7 +2083,7 @@ export async function paneTree($, e) {
     if (need <= reserved) break
     reserved = need
     avail = Math.max(5, avail0 - reserved)
-    frame = frameSource(v, now, cols, avail, { noDocs: Boolean(filesCard) && v.activityOpen === 'files', noScripts: Boolean(filesCard) && v.activityOpen === 'scripts' })
+    frame = frameSource(v, now, cols, avail)
   }
   const rasterRows = Math.max(1, frame.rows)
   view = { cols, rasterRows, avail }
@@ -2170,12 +2093,12 @@ export async function paneTree($, e) {
 
   // an agent the picture had no card for is written under it, so a running one is never out of sight
   const agentLines = agentRows(Box, Text, runningNoCard(frame.agentsShown).slice(0, reserved))
-  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - agentLines.length - fileLines - openers.length - 2)) : 0
-  const lines = room > 0 ? v.log.slice(-room) : []
+  const room = settings.features.log ? Math.max(0, Math.min(textRowsWanted, bodyRows - rasterRows - digest.length - agentLines.length - 2)) : 0
+  const lines = pickLog(v.log, room)
   const title = titleRow(Box, Text, v)
   return Box({
     flexDirection: 'column',
-    children: [...title, Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...digest, ...agentLines, ...openers, ...(filesCard ? [filesCard] : []), ...shellLines, ...logLines(Box, Text, lines)],
+    children: [...title, Image({ key: 'deck', source: frame.source, columns: frame.columns, rows: rasterRows, alt: 'agent dashboard' }), ...digest, ...agentLines, ...shellLines, ...logLines(Box, Text, lines, Link)],
   })
 }
 

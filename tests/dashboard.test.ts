@@ -94,7 +94,7 @@ test('the demo animates the dashboard', async ($, on) => {
   await ui.unmount()
 })
 
-import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, activityBox, openersRow, safeElement, onShellPress, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
+import { redact, prettyModel, isDenied, resetDeck, snapshot, onStepDone, onToolStart, onToolEnd, onDoc, onFile, onTurnStep, onMeasure, refreshGit, setEnv, findTitle, findTitleKind, refreshTitle, setSession, forecastOut, bandPieces, fitPieces, bandTree, resampleTrend, demoActive, startDemo, onTurnComplete, onAgentSpawn, onTurnStart, onToolCheck, patchLines, refreshBreakdown, onCompact, emptyView, refreshTranscript, shellsTree, listsTree, compactRows, modeLine, agentRows, safeElement, pickLog, onModeSet, toggleList, toggleShell, onSessionState, refreshAgents, primeUsage, replayHistory } from '../hooks/deck-live.js'
 import { toBase64Manual, fromBase64Manual, toBase64, fromBase64 } from '../hooks/b64.js'
 import { scanEnv } from '../hooks/env.js'
 import { bashNotes } from '../hooks/bash-notes.js'
@@ -1206,7 +1206,8 @@ test('the turn row says what happened, drops the session total first, and each p
   applyOptions({ show_changes: false })
   expect(turnPieces(r, { added: 1, removed: 1, files: 1 }).total).toBe(null)
   applyOptions({})
-  const row = (o: any) => drawDeckImage(demoState(14), 14000, 50, 140, o).rows
+  // (without the demo's command list: the scripts tile would take up the spare height of so tall a pane)
+  const row = (o: any) => drawDeckImage({ ...demoState(14), cmdLog: undefined }, 14000, 50, 140, o).rows
   const all = row({})
   applyOptions({ show_receipt: false })
   const noReceipt = row({})
@@ -1444,12 +1445,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '3e935dfd:640x968',
-  'dark-64x44-end': '2ddd2c04:640x968',
-  'light-64x40-run': 'a4554f2e:640x880',
+  'dark-64x44-run': '76f4004f:640x968',
+  'dark-64x44-end': '669190cd:640x968',
+  'light-64x40-run': '466fac39:640x880',
   'dark-50x26-narrow': '7a5345c2:500x572',
-  'dark-64x40-empty': '94791d2a:640x880',
-  'solid-64x30-run': 'c8580f36:640x660',
+  'dark-64x40-empty': '0ad0856c:640x880',
+  'solid-64x30-run': 'c93d5182:640x660',
   // GOLDEN-END
 }
 
@@ -2617,51 +2618,6 @@ test('a running agent the picture has no card for is written under it, with what
   expect(text).toContain('code-review')
 })
 
-test('the activity list names each file, with its folder after it as a link, and the home folder as ~', async () => {
-  resetDeck()
-  setSession(fake$(), '/h/proj', '/h')
-  await onFile(fake$(), '/h/proj/src/a.ts', 'write')
-  await onDoc(fake$(), '/h/proj/CLAUDE.md', 'read')
-  const v = { ...snapshot(NOW), activityOpen: 'files' }
-  const link = (p: any) => ({ type: 'Link', props: p, children: p.children || p.label })
-  const hrefs: string[] = []
-  const box = activityBox(el('Box'), el('Text'), el('Button'), (p: any) => (hrefs.push(p.href), link(p)), v, 60)
-  const text = flatNode(box)
-  expect(text).toContain('a.ts')
-  expect(text).toContain('~/proj/src')
-  expect(hrefs).toContain('file:///h/proj/src')
-  expect(flatNode(box)).toContain('Files')
-  expect(activityBox(el('Box'), el('Text'), el('Button'), undefined, { ...v, cmdLog: undefined }, 60)).toBe(null) // nothing to show it with: nothing made up
-})
-
-test('a folder link encodes each segment, so a # or a space in a folder name does not end the path', async () => {
-  resetDeck()
-  setSession(fake$(), '/h/proj', '/h')
-  await onFile(fake$(), '/h/proj#2/my notes/a.ts', 'read')
-  const hrefs: string[] = []
-  activityBox(el('Box'), el('Text'), el('Button'), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.children }), { ...snapshot(NOW), activityOpen: 'files' }, 60)
-  expect(hrefs).toEqual(['file:///h/proj%232/my%20notes'])
-})
-
-test('files and scripts open the same list from their pills, and the height is the same either way', async () => {
-  resetDeck()
-  const link = (p: any) => ({ type: 'Link', props: p, children: p.children })
-  const sizes: number[] = []
-  for (const seg of ['files', 'scripts']) {
-    for (const paths of [[], ['/a/1.ts'], ['/a/1.ts', '/a/2.ts', '/a/3.ts', '/a/4.ts']]) {
-      resetDeck()
-      for (const p of paths) await onFile(fake$(), p, 'read')
-      const v = { ...snapshot(NOW), activityOpen: seg }
-      sizes.push(activityBox(el('Box'), el('Text'), el('Button'), link, v, 60).children.length)
-    }
-  }
-  expect(new Set(sizes).size).toBe(1) // the title and three rows, whatever the list or the number of entries
-  // the picture leaves its own files and scripts cards out when this list is there
-  const withCard = drawDeckImage(demoState(14), 14000, 64, 50, {}).img.data
-  const without = drawDeckImage(demoState(14), 14000, 64, 50, { noDocs: true, noScripts: true }).img.data
-  expect(withCard.some((x: number, i: number) => x !== without[i])).toBe(true)
-})
-
 test('while an agent runs, the main card shows the hand-over on its effort row, and nothing moves when none runs', () => {
   const v = demoState(20)
   const none = { ...v, agents: [] }
@@ -2711,69 +2667,23 @@ test('the chain from the main card to an agent is there at rest too, drawn like 
   const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
   const base = { ...demoState(2), cmdLog: undefined }
   const idle = { ...base, main: { status: 'idle', task: 'waiting for a task', doneAt: 0 }, agents: [], advisor: { ...base.advisor, status: 'idle' }, attention: null }
-  const withAgents = drawDeckImage(idle, 5000, 64, 30, { noDocs: true })
+  const withAgents = drawDeckImage(idle, 5000, 64, 37, {})
   let without: any
   try {
     applyOptions({ show_agents: false })
-    without = drawDeckImage(idle, 5000, 64, 30, { noDocs: true })
+    without = drawDeckImage(idle, 5000, 64, 37, {})
   } finally {
     applyOptions({})
   }
-  // the one-line slot is what the agents switch adds: the picture is one slot taller with it
-  expect(withAgents.rows).toBeGreaterThan(without.rows)
+  // the slot is what the agents switch adds; the files and scripts tiles are there with it or without it
+  expect(differs(withAgents.img.data, without.img.data)).toBe(true)
   // at rest nothing moves
-  expect(differs(withAgents.img.data, drawDeckImage(idle, 5400, 64, 30, { noDocs: true }).img.data)).toBe(false)
+  expect(differs(withAgents.img.data, drawDeckImage(idle, 5400, 64, 37, {}).img.data)).toBe(false)
   // an agent running takes that slot and is shown there
   const run = { ...idle, agents: [{ id: 'cr', kind: 'checker', label: 'code-review', role: '', status: 'running', task: 'review', detail: 'Reading a file', chips: [], steps: 1, tokens: 1 }] }
-  const out = drawDeckImage(run, 5000, 64, 30, { noDocs: true })
+  const out = drawDeckImage(run, 5000, 64, 37, {})
   expect(out.agentsShown).toContain('cr')
   expect(out.rows).toBe(withAgents.rows) // the same height with or without an agent
-})
-
-test('an opened command adds its own lines under its row in the activity list, and folds back', async () => {
-  resetDeck()
-  const $ = fake$()
-  await onToolStart($, { tool: 'Bash', command: 'npm test', tool_use_id: 'c1' })
-  await onToolEnd($, { tool: 'Bash', command: 'npm test', tool_use_id: 'c1' }, { result: { stdout: 'a\nb\nc\n', stderr: '' } })
-  const link = (p: any) => ({ type: 'Link', props: p, children: p.children })
-  const build = () => activityBox(el('Box'), el('Text'), el('Button'), link, { ...snapshot(NOW), activityOpen: 'scripts' }, 60).children.length
-  const folded = build()
-  await toggleList($, 'cmd:c1')
-  expect(build()).toBe(folded + 3) // its three output lines
-  await toggleList($, 'cmd:c1')
-  expect(build()).toBe(folded)
-})
-
-test('the demo has the same files and scripts openers as a real session, and a press on one opens its list', async ($, on) => {
-  const clock = mock.clock(on)
-  on('command.register', () => ({ value: undefined }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  const ui = await $.ui.mount({ ...DECK, surface: 'terminal' })
-  await $.command.run({ command: 'deck-demo', args: '' })
-  await clock.advance(1000)
-  expect(await ui.find({ key: 'activity' })).toBeUndefined() // closed: the picture's own cards
-  const files = await ui.find({ key: 'dashlight-list:seg:files' })
-  expect(Boolean(files)).toBe(true)
-  await ui.press({ key: 'dashlight-list:seg:files' })
-  await clock.advance(1000)
-  expect(await ui.find({ key: 'activity' })).toBeDefined()
-  await ui.unmount()
-})
-
-test('the files and scripts openers are one plain line, and a press on an open list\'s opener closes it', async () => {
-  resetDeck()
-  const v = { ...snapshot(NOW), fileLog: { total: 2, read: 2, write: 0, open: false, items: [], more: 0 }, cmdLog: { total: 3, failed: 0, open: false, items: [], more: 0 } }
-  const line = openersRow(el('Box'), el('Text'), el('Button'), v).map(flatNode).join('|')
-  expect(line).toContain('Files 2')
-  expect(line).toContain('Scripts 3')
-  expect(openersRow(el('Box'), el('Text'), el('Button'), { ...v, fileLog: undefined, cmdLog: undefined })).toEqual([])
-  const $ = fake$()
-  await onShellPress($, 'dashlight-list:seg:files')
-  expect(snapshot(NOW).activityOpen).toBe('files')
-  await onShellPress($, 'dashlight-list:seg:files')
-  expect(snapshot(NOW).activityOpen).toBe('')
-  await onShellPress($, 'dashlight-list:seg:scripts')
-  expect(snapshot(NOW).activityOpen).toBe('scripts')
 })
 
 test('changes: in a repository the card takes what git says the working tree changed, and keeps to it when a tool edit arrives', async () => {
@@ -2807,8 +2717,7 @@ test('a tab or another control character in a command or a path never reaches a 
   await toggleList($, 'sec:files')
   await toggleList($, 'cmd:c1')
   const link = (p: any) => ({ type: 'Link', props: p, children: p.children || p.label })
-  const trees = ['files', 'scripts'].map((seg) => activityBox(el('Box'), el('Text'), el('Button'), link, { ...snapshot(NOW), activityOpen: seg }, 60))
-  const text = [...trees, listsTree(el('Box'), el('Text'), el('Button'), snapshot(NOW), link)].map(flatNode).join('')
+  const text = [listsTree(el('Box'), el('Text'), el('Button'), snapshot(NOW), link)].map(flatNode).join('')
   const bad = [...text].filter((ch) => { const n = ch.codePointAt(0)!; return n < 32 || (n >= 127 && n <= 159) || n === 0x2028 || n === 0x2029 })
   expect(bad).toEqual([])
   expect(text).toContain('grep -n "a b" x')
@@ -2827,4 +2736,64 @@ test('every Text of the pane is built through one gate that leaves no control ch
   const v = { ...demoState(14), docs: [{ name: odd, path: odd, type: 'doc', kind: 'read', count: 1 }] }
   const rows = [...textRows({ Box: el('Box'), Text }, v, 14000), ...digestRows({ Box: el('Box'), Text }, v)]
   expect(bad(rows.map(flatNode).join(''))).toEqual([])
+})
+
+test('files and scripts are two tiles side by side in the picture, both there at once, and stacked when the pane is narrow', () => {
+  const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
+  const v = demoState(20)
+  const noCmds = { ...v, cmdLog: { ...v.cmdLog, total: 0, failed: 0, items: [] } }
+  const noDocs = { ...v, docs: [], docsTotals: { read: 0, write: 0 } }
+  const full = drawDeckImage(v, 20000, 64, 48, {})
+  expect(differs(full.img.data, drawDeckImage(noCmds, 20000, 64, 48, {}).img.data)).toBe(true)
+  expect(differs(full.img.data, drawDeckImage(noDocs, 20000, 64, 48, {}).img.data)).toBe(true)
+  // emptying a tile changes what is in it, never the size of the picture
+  expect(drawDeckImage(noCmds, 20000, 64, 48, {}).rows).toBe(full.rows)
+  expect(drawDeckImage(noDocs, 20000, 64, 48, {}).rows).toBe(full.rows)
+})
+
+test('the log under the picture tells what the main loop read and ran, a read as a link to its folder', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onToolStart($, { tool: 'Read', file_path: '/w/src/a.ts', tool_use_id: 'r' })
+  await onToolEnd($, { tool: 'Read', file_path: '/w/src/a.ts', tool_use_id: 'r' }, { result: 'x' })
+  await onToolStart($, { tool: 'Bash', command: 'npm test', tool_use_id: 'b' })
+  await onToolEnd($, { tool: 'Bash', command: 'npm test', tool_use_id: 'b' }, { result: { stdout: '' } })
+  await onToolEnd($, { tool: 'Read', file_path: '/w/sub.ts', tool_use_id: 's', agentId: 'x' }, { result: 'x' })
+  const log = snapshot(NOW).log
+  expect(log.map((l: any) => [l.who, l.text, l.path || null])).toEqual([
+    ['main', 'Read a.ts', '/w/src/a.ts'],
+    ['main', 'Bash npm test  done', null],
+  ])
+})
+
+test('in the log a background command is not called done, and the latest error stays in view past later reads', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onToolEnd($, { tool: 'Bash', command: 'npm run dev', tool_use_id: 'a' }, { result: { backgroundTaskId: 'bg', backgroundOutputPath: '/tmp/o' } })
+  await onToolEnd($, { tool: 'Bash', command: 'sleep 9', tool_use_id: 'b' }, { result: { interrupted: true } })
+  for (let i = 0; i < 6; i++) await onToolEnd($, { tool: 'Read', file_path: '/w/f' + i, tool_use_id: 'r' + i }, { result: 'x' })
+  const log = snapshot(NOW).log
+  expect(log[0].text).toContain('in background')
+  const shown = pickLog(log, 3)
+  expect(shown.map((l: any) => l.text)).toEqual(['Bash sleep 9  interrupted', 'Read f4', 'Read f5'])
+  expect(pickLog(log, 0)).toEqual([])
+})
+
+test('a narrow pane stacks the two cards and still draws both', () => {
+  const differs = (a: Uint8Array, b: Uint8Array) => a.length !== b.length || a.some((x, i) => x !== b[i])
+  const v = demoState(20)
+  const full = drawDeckImage(v, 20000, 50, 52, {})
+  const noCmds = { ...v, cmdLog: { ...v.cmdLog, total: 0, failed: 0, items: [] } }
+  expect(differs(full.img.data, drawDeckImage(noCmds, 20000, 50, 52, {}).img.data)).toBe(true)
+})
+
+test('a link in the files list encodes each folder, so a # or a space does not end the path', async () => {
+  resetDeck()
+  const $ = fake$()
+  await onFile($, '/w/proj#2/my notes/a.ts', 'read')
+  await toggleList($, 'sec:files')
+  await toggleList($, 'file:/w/proj#2/my notes/a.ts')
+  const hrefs: string[] = []
+  listsTree(el('Box'), el('Text'), el('Button'), snapshot(NOW), (p: any) => (hrefs.push(p.href), { type: 'Link', props: p, children: p.label }))
+  expect(hrefs).toEqual(['file:///w/proj%232/my%20notes'])
 })
