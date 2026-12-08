@@ -61,7 +61,7 @@ The dashboard is four cards, then the cast and the files.
 **Usage**
 - Context, and every plan limit the session reports (5 hour, 7 day), each as a gauge with the time until it resets. With no limits reported it says so instead of showing 0%.
 - A forecast for the 5 hour limit: when it will run out at the pace of the last half hour. It shows in amber (`out 38m`) in place of the reset time, and only when that is sooner than the reset.
-- Trend lines for context and the 5 hour limit over the last hour, beside their gauges. A compaction shows as a drop. They appear after about two minutes of observation. Where the 5 hour and 7 day limits share a row (a wide enough pane), only the context line is drawn.
+- Trend lines for context and the 5 hour limit over the last hour, beside their gauges: off by default, `show_trends` turns them on. A compaction shows as a drop. They appear after about two minutes of observation.
 
 **Activity**
 - Tools: what is running now, then the finished tallies (`✓ Bash ×17`).

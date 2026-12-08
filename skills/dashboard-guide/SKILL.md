@@ -18,7 +18,7 @@ A Claude Code mod that draws a live dashboard in a pane. It only watches: it nev
 
 - The session name above the picture, then model and version, effort, project, git branch (`*` when the tree has changes), how long the session has run, and cost. A model switch is shown for 40 seconds.
 - Context, and every plan limit the session reports (5 hour, 7 day) with the time until it resets. With no limits reported it says so.
-- A forecast for the 5 hour limit (`out 38m` in amber, only when it would run out before it resets), the prompt cache (hit rate and time until it goes cold), and trend lines for context and the 5 hour limit over the last hour (the 5 hour one is left out where it shares a row with the 7 day limit).
+- A forecast for the 5 hour limit (`out 38m` in amber, only when it would run out before it resets), the prompt cache (hit rate and time until it goes cold), and, when `show_trends` is on (off by default), trend lines for context and the 5 hour limit over the last hour.
 - The turn (live, then a receipt: time, tools, edits, errors, denials, cost), lines added and removed (counted from Edit and Write patches, so it can differ from Claude Code's own figure), and a strip of permission checks (green allowed, blue approved, amber waiting, red denied).
 - A one-line band above the prompt, and a message when context or a limit passes a threshold.
 - Counts of CLAUDE.md files, rules, MCP servers and hooks, counted from the same files and by the same rules as claude-hud.
