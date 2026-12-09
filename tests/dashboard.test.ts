@@ -2940,7 +2940,8 @@ test('the pane draws the picture in three, and while a call runs only the two st
   const clock = mock.clock(on)
   resetDeck()
   const blits: string[] = []
-  on('ui.blit', ($: any, e: any) => (blits.push(e.key), { value: {} }))
+  const deckSources: string[] = []
+  on('ui.blit', ($: any, e: any) => (blits.push(e.key), e.key === 'deck' && deckSources.push(e.source.png), { value: {} }))
   on('tool.call', () => ({ result: 'x' }))
   // a narrow pane: the one-column layout, whose calls run in the margins
   const ui = await $.ui.mount({ ...DECK, props: { ...DECK.props, bodyColumns: 64 }, surface: 'terminal' })
@@ -2949,7 +2950,7 @@ test('the pane draws the picture in three, and while a call runs only the two st
   await ui.find({ key: 'deck' }) // the redraw the call asked for, which notes its line
   await clock.advance(400)
   expect(blits).toContain('beam-l')
-  expect(blits.filter((k) => k === 'deck').length).toBeLessThanOrEqual(1) // the one that asks whether the terminal draws it
+  expect(new Set(deckSources).size).toBeLessThanOrEqual(1) // only the probe, with the picture already shown
   await ui.unmount()
 })
 
@@ -2957,7 +2958,8 @@ test('while a call stays under way the middle picture is not redrawn on a clock'
   const clock = mock.clock(on)
   resetDeck()
   const blits: string[] = []
-  on('ui.blit', ($: any, e: any) => (blits.push(e.key), { value: {} }))
+  const deckSources: string[] = []
+  on('ui.blit', ($: any, e: any) => (blits.push(e.key), e.key === 'deck' && deckSources.push(e.source.png), { value: {} }))
   let end = (_: unknown) => {}
   on('tool.call', () => new Promise((resolve) => (end = resolve)) as any)
   const ui = await $.ui.mount({ ...DECK, props: { ...DECK.props, bodyColumns: 64 }, surface: 'terminal' })
@@ -2966,7 +2968,7 @@ test('while a call stays under way the middle picture is not redrawn on a clock'
   await clock.advance(10000)
   expect(blits).toContain('beam-r')
   expect(blits).not.toContain('beam-l') // a command's line runs on the right only
-  expect(blits.filter((k) => k === 'deck').length).toBeLessThanOrEqual(1) // the one that asks whether the terminal draws it
+  expect(new Set(deckSources).size).toBeLessThanOrEqual(1) // only the probe, with the picture already shown
   end({ result: 'x' })
   await call
   await ui.unmount()

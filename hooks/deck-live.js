@@ -1777,6 +1777,7 @@ function startTimer($) {
         }
         view.strips = frame.strips
         view.fullAt = now
+        shown = frame.source
         view.key = key
         res = await $.ui.blit({ requestId: DECK_PANE, key: 'deck', source: frame.source })
         if (!res || !res.deny) {
@@ -1865,6 +1866,7 @@ export function demoActive(now) {
 
 export function resetDeck() {
   cell = null
+  resetImageProbe()
   inlineOpen = false
   state = freshState()
   demoStart = null
@@ -1891,37 +1893,45 @@ const whoColor = (who) =>
 // Which way to draw: what the user chose, or what the terminal can show
 function rendererNow() {
   // an Image the terminal will not draw shows only its words: with the choice left to `auto`, text is shown instead
-  if (settings.renderer === 'auto' && imageRefused !== null) return 'text'
+  if (settings.renderer === 'auto' && imageState === 'refused') return 'text'
   return settings.renderer === 'auto' ? settings.detected : settings.renderer
 }
 
-// Whether the terminal draws the picture. Asked once the pane is up, and again now and then: a blit is refused with a
-// reason when the Image draws its words. `imageRefused` is that reason once it was; `lastDeny` any other refusal
+// Whether the terminal draws the picture. A blit is refused, with a reason, when the Image draws only its words. The
+// frame sent is the one the terminal already shows (`shown`), so nothing is drawn over a newer one, and a terminal that
+// takes a source equal to the last sends nothing. `imageState` is 'unknown' until a probe is answered; 'refused' stays
+// until the pane is opened again (in text there is no picture left to ask about)
+let imageState = 'unknown'
 let imageRefused = null
 let lastDeny = null
-let probeAt = 0
+let shown = null
 const PROBE_EVERY_MS = 10000
+let probeAt = -PROBE_EVERY_MS // the first is not held back by the clock's own start
 
 export function resetImageProbe() {
+  imageState = 'unknown'
   imageRefused = null
   lastDeny = null
-  probeAt = 0
+  shown = null
+  probeAt = -PROBE_EVERY_MS
 }
 
-function probeImage($, source) {
-  const now = Date.now()
-  if (now - probeAt < PROBE_EVERY_MS) return
+function probeImage($, now) {
+  if (shown === null || now - probeAt < PROBE_EVERY_MS) return
   probeAt = now
   $.clock.after(250, async () => {
+    if (rendererNow() === 'text' || shown === null) return
     try {
-      const res = await $.ui.blit({ requestId: DECK_PANE, key: 'deck', source })
+      const res = await $.ui.blit({ requestId: DECK_PANE, key: 'deck', source: shown })
       lastDeny = res && res.deny ? String(res.deny) : null
-      if (lastDeny !== null && (res.fix || /\balt\b/i.test(lastDeny))) {
+      if (lastDeny === null) imageState = 'taken'
+      else if (res.fix || /\balt\b/i.test(lastDeny)) {
+        imageState = 'refused'
         imageRefused = lastDeny
         quiet($.ui.invalidate('ui.render'))
       }
     } catch (err) {
-      // nothing is learnt from it
+      // nothing is learnt from it: the state stays as it was
     }
   })
 }
@@ -2261,7 +2271,8 @@ export async function paneTree($, e) {
   view = { cols, rasterRows, avail, fullAt: now, key: callsKey(v), strips: frame.strips }
   lastLayout.pictureColumns = frame.total
   lastLayout.pictureRows = rasterRows
-  probeImage($, frame.source)
+  shown = frame.source
+  probeImage($, now)
   if (needsAnimation(v, now)) startTimer($)
 
   // an agent the picture had no card for is written under it, so a running one is never out of sight
@@ -2294,7 +2305,7 @@ export function layoutInfo() {
     'drawn with the ' + i.renderer + ' renderer' + (i.pictureColumns ? ': picture ' + i.pictureColumns + ' columns x ' + i.pictureRows + ' rows' : ''),
     'asked for ' + settings.paneColumns + ' columns (pane_columns); the pane may give less',
     'cell height / width taken as ' + settings.cellRatio + ' (cell_ratio)',
-    imageRefused !== null ? 'the terminal does not draw the picture (' + imageRefused + '): text is shown' : lastDeny !== null ? 'the last picture update was refused: ' + lastDeny : 'the terminal has taken the picture',
+    imageState === 'refused' ? 'the terminal does not draw the picture (' + imageRefused + '): text is shown' : lastDeny !== null ? 'the last picture update was refused: ' + lastDeny : imageState === 'taken' ? 'the terminal has taken the picture' : 'the terminal has not been asked about the picture yet',
   ]
   return lines.join('\n')
 }
