@@ -187,10 +187,14 @@ function kindOf(model, type) {
   return 'other'
 }
 
-function roleOf(kind, type) {
-  if (kind === 'swarm') return 'swarm'
-  if (kind === 'checker') return 'checker'
-  return clean(String(type).split(':').pop(), 12)
+// What an agent is, in a word, for the head of its card. A forked skill is stored as `general-purpose`: what it is shows
+// in the command that started it (`/code-review ...`) and in its name. A type that does say something is used as it is
+const PLAIN_TYPES = new Set(['', 'agent', 'claude', 'fork', 'general-purpose'])
+function agentTitle(type, name, description) {
+  const command = /^\/([\w:-]+)(\s|$)/.exec(String(description || ''))
+  const plain = PLAIN_TYPES.has(String(type || ''))
+  const title = command ? command[1] : plain ? name || type || 'agent' : type
+  return clean(String(title).split(':').pop(), 14)
 }
 
 function baseName(path) {
@@ -200,6 +204,7 @@ function baseName(path) {
 
 // The target a tool call is aimed at, short: a file's name, a search pattern, the start of a command
 function targetOf(e) {
+  if (e.tool === 'Skill' && typeof e.skill === 'string' && e.skill !== '') return clean(e.skill, 28)
   for (const key of ['file_path', 'path', 'notebook_path']) if (typeof e[key] === 'string' && e[key] !== '') return clean(baseName(e[key]), 28)
   for (const key of ['pattern', 'command', 'url', 'query']) if (typeof e[key] === 'string' && e[key] !== '') return clean(e[key], 28)
   return ''
@@ -1113,8 +1118,8 @@ export async function onAgentSpawn($, e, started) {
     files: adopted ? adopted.files : undefined,
     id: started.agentId,
     kind,
-    label: model || clean(type, 12),
-    role: roleOf(kind, type),
+    label: agentTitle(type, e.name, e.description),
+    role: model,
     status: 'running',
     task: clean(e.description || type, 60),
     detail: 'starting',
@@ -1125,7 +1130,7 @@ export async function onAgentSpawn($, e, started) {
   })
   // Keep six cards: drop the oldest finished one first, and a running one only if all are running
   trimAgents()
-  say(now, kind === 'other' ? 'agent' : kind, 'spawned · ' + roleOf(kind, type))
+  say(now, kind === 'other' ? 'agent' : kind, 'spawned · ' + agentTitle(type, e.name, e.description))
   $.clock.after(400, () => quiet(refreshAgents($)))
   await touch($)
 }
@@ -1407,7 +1412,7 @@ export async function refreshAgents($) {
       if (!state.agents.some((x) => x.id === info.id) && !state.evicted.has(info.id) && (info.status === 'running' || info.status === 'waiting') && info.kind === 'local_agent') {
         const kind = kindOf(info.model || '', info.type || '')
         // named for what it is (code-review), as claude-hud does
-        state.agents.push({ id: info.id, kind, label: clean(info.type || info.name || 'agent', 14), role: prettyModel(info.model || ''), status: 'running', task: clean(info.description || info.name || info.type || 'agent', 60), detail: 'running', chips: [], steps: 0, tokens: 0, startedAt: Number.isFinite(info.startTime) ? info.startTime : now, adopted: true })
+        state.agents.push({ id: info.id, kind, label: agentTitle(info.type, info.name, info.description), role: prettyModel(info.model || ''), status: 'running', task: clean(info.description || info.name || info.type || 'agent', 60), detail: 'running', chips: [], steps: 0, tokens: 0, startedAt: Number.isFinite(info.startTime) ? info.startTime : now, adopted: true })
         trimAgents()
       }
     }

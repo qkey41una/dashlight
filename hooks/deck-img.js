@@ -1049,11 +1049,11 @@ function agentCard(img, x, y, w, h, a, now) {
     text(img, costText, x + w - INSET_X - metaW - textWidth(costText), r1, C.soft)
     metaW += textWidth(costText) + CW
   }
-  text(img, fit(a.label + (w >= 30 * CW ? ' · ' + a.role : ''), w - TEXT_X - INSET_X - metaW), x + TEXT_X, r1, C.text, 1, true)
+  text(img, fit(a.label + (w >= 30 * CW && a.role ? ' · ' + a.role : ''), w - TEXT_X - INSET_X - metaW), x + TEXT_X, r1, C.text, 1, true)
   const since = active ? sinceText(a.startedAt) : ''
   const sinceW = since ? textWidth(since) + 2 * CW : 0
   if (since) text(img, since, x + w - INSET_X - textWidth(since), r1 + CH, C.dim)
-  text(img, fit(a.role + ' · ' + a.task, w - TEXT_X - INSET_X - sinceW), x + TEXT_X, r1 + CH, C.soft)
+  text(img, fit([a.role, a.task].filter(Boolean).join(' · '), w - TEXT_X - INSET_X - sinceW), x + TEXT_X, r1 + CH, C.soft)
   const sg = a.status === 'running' ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
   const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
   text(img, fit(sg + ' ' + (held ? 'waiting · ' : '') + a.detail, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 2 * CH, color)

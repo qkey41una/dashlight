@@ -95,7 +95,7 @@ claude --plugin-dir /path/to/dashlight
 - Claude 停下来等你（要权限、要你回答、开了对话框）时，主会话卡变琥珀色，写明 `waiting for you` 和在等什么，横条以它开头，等待开始时弹一条消息。它不只靠颜色：文字也写着。
 - 读写过的文件（任何类型，圆点区分 rule、skill、CLAUDE.md、memory、其他），旁边是运行过的命令（圆点表示成败）。图下面的日志里，读文件那一行是通向所在文件夹的链接。
 - 调用发生时画出来：一束光从 main 卡扫向 files（读或改文件）、scripts（命令）、顾问或某个 agent，目标卡点亮。空闲时卡片之间什么都没有。
-- Claude 通过 skill 起的 agent（比如代码审查）也有卡，按它的类型命名。
+- Claude 通过 skill 起的 agent（比如代码审查）也有卡。每张卡的标题先写它是什么（`code-review`、`web-fetch`、`Explore`），再写模型。
 
 **输入框上方的一行**
 - 一条横条：模型、上下文、额度、工具、缓存、改动行数和会话时长，面板关着也能看到。它与 claude-hud 这类状态栏的内容有重复，不想要两份的话，关掉 `show_band`（或关掉另一个状态栏）。

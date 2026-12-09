@@ -95,7 +95,7 @@ The dashboard is four cards, then the cast (advisor, main session, agents), then
 - When Claude stops to wait for you (a permission, your answer, a dialog), the main card turns amber and says `waiting for you` and what for, the band begins with it, and one message shows when the wait starts. It does not rest on the colour: the words are there too.
 - The files read or saved, newest first, any kind (a dot for what each is: rule, skill, CLAUDE.md, memory, other), beside the commands run (a dot for how each ended). The log under the picture links each file read to its folder.
 - A call is drawn while it happens: a beam of light runs from the main card to the files (a read or an edit), the scripts (a command), the advisor or an agent, and that card lights up. Idle, nothing joins the cards.
-- An agent Claude starts through a skill (such as a code review) has a card too, named for what it is.
+- An agent Claude starts through a skill (such as a code review) has a card too. Every card is headed by what the agent is (`code-review`, `web-fetch`, `Explore`), then its model.
 
 **One line above the prompt**
 - A band with model, context, limits, tools, cache, lines changed and session time, visible even when the pane is closed. It repeats what a status line such as claude-hud shows; turn off `show_band` (or the other status line) if you do not want both.

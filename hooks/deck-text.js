@@ -170,7 +170,7 @@ export function textRows(els, v, now) {
   }
   out.push(row([[status(v.main.status) + ' ', C.orange], [(v.model || 'main') + ' ', C.text, true], [v.main.status + ' · ' + v.main.task, C.soft]]))
   if (f.agents) {
-    for (const a of v.agents.slice(-4)) out.push(row([[status(a.status) + ' ', accentOf(a.kind)], [a.label + ' ', C.text, true], [a.role + ' · ' + a.detail + (f.agentUsage && f.cost && Number.isFinite(a.cost) ? ' · ' + money(a.cost) : '') + (f.agentUsage && Number.isFinite(a.ctxPct) ? ' · ctx ' + a.ctxPct + '%' : ''), a.status === 'failed' ? C.red : a.status === 'done' ? C.green : C.soft]]))
+    for (const a of v.agents.slice(-4)) out.push(row([[status(a.status) + ' ', accentOf(a.kind)], [a.label + ' ', C.text, true], [[a.role, a.detail].filter(Boolean).join(' · ') + (f.agentUsage && f.cost && Number.isFinite(a.cost) ? ' · ' + money(a.cost) : '') + (f.agentUsage && Number.isFinite(a.ctxPct) ? ' · ctx ' + a.ctxPct + '%' : ''), a.status === 'failed' ? C.red : a.status === 'done' ? C.green : C.soft]]))
   }
 
   if (f.docs) {

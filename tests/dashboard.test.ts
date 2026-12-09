@@ -2523,6 +2523,21 @@ test('an agent the engine tracks without agent.spawn (a forked skill) gets a car
   expect(text).toContain('/w/a.ts')
 })
 
+test('an agent card is headed by what the agent is: the skill or the type, then the model', async () => {
+  resetDeck()
+  // as Claude Code lists a forked /code-review
+  const list = [{ id: 'f1', kind: 'local_agent', status: 'running', type: 'general-purpose', name: 'code-review', description: '/code-review medium a..b', model: 'claude-sonnet-5-5', startTime: 500 }]
+  const $ = fake$({ agent: { list: async () => list } })
+  await refreshAgents($)
+  await onAgentSpawn($, { subagentType: 'web-fetch', description: 'read a page' }, { agentId: 'w1', model: 'claude-haiku-5-5' })
+  await onAgentSpawn($, { subagentType: 'feature-dev:code-reviewer', description: 'x' }, { agentId: 'r1', model: 'claude-haiku-5-5' })
+  await onAgentSpawn($, { subagentType: 'general-purpose', description: '/Users/me/notes' }, { agentId: 'g1', model: 'claude-haiku-5-5' })
+  expect(snapshot(NOW).agents.map((a: any) => [a.label, a.role])).toEqual([['code-review', 'Sonnet 5.5'], ['web-fetch', 'Haiku 5.5'], ['code-reviewer', 'Haiku 5.5'], ['general-purpo…', 'Haiku 5.5']])
+  // the skill under way is named, not just "Skill"
+  await onToolStart($, { tool: 'Skill', skill: 'code-review', tool_use_id: 's1' })
+  expect(snapshot(NOW).main.task).toBe('Skill code-review')
+})
+
 test('in the framed box above the prompt only what is moving is drawn: main, the agents, the todo and the list headers', async ($, on) => {
   mock.clock(on)
   resetDeck()
