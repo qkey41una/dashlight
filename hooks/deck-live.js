@@ -1678,7 +1678,8 @@ const pngOf = (img) => ({ png: toBase64(encodePng(img.data, img.w, img.h)) })
 
 // The picture in three: the cards in the middle, and a column on each side where the lines of the calls run. Drawing the
 // whole picture takes about half a second where a mod runs; a strip a column wide takes a few milliseconds, so the
-// light in it can move smoothly while the middle is drawn only when what it shows has changed
+// light in it can move smoothly while the middle is drawn only when what it shows has changed (drawing it holds the
+// light still for as long as it takes)
 function frameSource(v, now, cols, avail) {
   const k = cellFactor()
   const { img, rows, agentsShown, beams } = drawDeckImage(v, now, cols, Math.floor(avail * k), { split: true })
@@ -1700,7 +1701,7 @@ const stripSources = (s, now) => ({ left: pngOf(beamStrip(s.left, s.lines, 'left
 
 // What is being used just now: when this changes, the middle picture has to be drawn again
 const callsKey = (v) => JSON.stringify([v.calls, v.advisor.status, v.agents.filter((a) => a.status === 'running').map((a) => a.id)])
-const FULL_REDRAW_MS = 3000
+const WAIT_REDRAW_MS = 3000
 const STILL_REDRAW_MS = 1000
 
 function startTimer($) {
@@ -1724,13 +1725,14 @@ function startTimer($) {
         stopTimer()
         return
       }
-      // The demo changes with the clock, so it is drawn whole each time. A session is drawn whole every few seconds (the
-      // spinners and the spans) and when what is in use changes; in between only the two strips are painted
+      // The demo changes with the clock, so it is drawn whole each time. A session with a line lit is drawn whole only on an
+      // event, when what is in use changes, and by the 30 second refresh (the spans): in between only the strips are painted
       let res = null
       const key = callsKey(v)
-      // With no line in the strips what moves is in the picture itself (the pulse of a wait, the two-column layout's
-      // links): that is drawn every second
-      const every = view.strips && view.strips.lines.length > 0 ? FULL_REDRAW_MS : STILL_REDRAW_MS
+      // With no line in the strips what moves is in the picture itself (the two-column layout's links, the spinners): that
+      // is drawn every second. A wait pulses its card, so it is drawn every few seconds even with a line lit
+      const lit = view.strips && view.strips.lines.length > 0
+      const every = !lit ? STILL_REDRAW_MS : v.attention ? WAIT_REDRAW_MS : Infinity
       if (demoStart !== null || now - view.fullAt >= every) {
         const frame = frameSource(v, now, view.cols, view.avail)
         if (frame.rows !== view.rasterRows) {

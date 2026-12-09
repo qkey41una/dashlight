@@ -114,7 +114,7 @@ In `/config`, under the plugin's name. A change applies in a new session, or aft
 | `theme` | `auto` | `auto` follows Claude Code's own light theme. Or pick one: `dark`, `light`, or a whole palette from an editor theme: `tokyo-night`, `catppuccin-mocha`, `gruvbox-dark`, `nord`, `dracula`, `catppuccin-latte`, `solarized-light` |
 | `background` | `transparent` | `transparent` lets the terminal show through; `solid` fills it (use this if your terminal draws the transparent parts wrongly) |
 | `renderer` | `auto` | `image`, `text`, or `auto`. A picture needs a terminal that draws images (Ghostty, kitty, WezTerm); anywhere else, and under tmux or ssh, `auto` uses a text version |
-| `fps` | `30` | How often per second the moving light of a call is repainted; the rest of the picture is redrawn when it changes and every few seconds |
+| `fps` | `30` | How often per second the moving light of a call is repainted; the rest of the picture is redrawn when it changes, and at least every 30 seconds |
 | `pane_columns` | `64` | Width the side pane asks for (40 to 120) |
 | `cell_ratio` | `2.55` | A terminal cell's height over its width (1.8 to 3). Raise it if there is a blank band above and below the picture, lower it if the blank is at the sides |
 | `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_shells` `show_mode` `show_attention` `show_agent_usage` `show_files` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | all on | One switch for each part |

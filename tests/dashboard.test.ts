@@ -2915,6 +2915,24 @@ test('the pane draws the picture in three, and while a call runs only the two st
   await ui.unmount()
 })
 
+test('while a call stays under way the middle picture is not redrawn on a clock', async ($, on) => {
+  const clock = mock.clock(on)
+  resetDeck()
+  const blits: string[] = []
+  on('ui.blit', ($: any, e: any) => (blits.push(e.key), { value: {} }))
+  let end = (_: unknown) => {}
+  on('tool.call', () => new Promise((resolve) => (end = resolve)) as any)
+  const ui = await $.ui.mount({ ...DECK, props: { ...DECK.props, bodyColumns: 64 }, surface: 'terminal' })
+  const call = $.tool.call({ tool: 'Bash', command: 'sleep 20', tool_use_id: 'b1' })
+  await ui.find({ key: 'deck' })
+  await clock.advance(10000)
+  expect(blits).toContain('beam-r')
+  expect(blits).not.toContain('deck')
+  end({ result: 'x' })
+  await call
+  await ui.unmount()
+})
+
 test('a call\'s line starts at the middle of the main card\'s side and ends at the middle of the card it uses', () => {
   const base = demoState(8)
   const idle = { ...base, main: { status: 'driving', task: 'x', doneAt: 0 }, agents: [], advisor: { ...base.advisor, status: 'idle' }, attention: null, calls: { files: true, scripts: false } }
