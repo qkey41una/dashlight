@@ -1447,12 +1447,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '43b2f7e7:640x968',
-  'dark-64x44-end': '5fd7fa70:640x968',
-  'light-64x40-run': '14ddca4b:640x836',
-  'dark-50x26-narrow': '434cf40c:500x572',
+  'dark-64x44-run': 'a4f4fbc1:640x968',
+  'dark-64x44-end': '99273c03:640x968',
+  'light-64x40-run': '69d48ec5:640x836',
+  'dark-50x26-narrow': '0140e2a4:500x572',
   'dark-64x40-empty': 'e900618b:640x814',
-  'solid-64x30-run': '30ae2f49:640x660',
+  'solid-64x30-run': '18d978c5:640x660',
   // GOLDEN-END
 }
 
@@ -2386,7 +2386,7 @@ test('review fixes: a replay that finds no transcript yet tries again, and fills
 test('review fixes: a width of nothing draws nothing', async () => {
   expect(fit('hello', 0)).toBe('')
   expect(fit('hello', -5)).toBe('')
-  expect(fit('hello', 35)).toBe('he~')
+  expect(fit('hello', 35)).toBe('he…')
 })
 
 // ---- scripts and files lists, and the dashboard opening by itself
@@ -2426,7 +2426,7 @@ test('files are kept whatever their kind, once each with a count, and the lists 
   await toggleList($, 'sec:files')
   v = snapshot(NOW)
   expect(listText(v)).toContain('/w/src/a.ts')
-  expect(listText(v)).toContain('x2')
+  expect(listText(v)).toContain('×2')
   await toggleList($, 'file:/w/src/a.ts')
   expect(listText(snapshot(NOW))).toContain('2 times')
   await toggleList($, 'sec:files')

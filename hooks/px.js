@@ -182,23 +182,20 @@ export function strokeLine(img, x0, y0, x1, y1, color, alpha, width) {
   }
 }
 
-// A small ring of dots, one bright and the rest fading behind it: a "working" spinner
-export function spinner(img, cx, cy, r, color, now) {
-  const n = 8
-  const head = Math.floor(now / 110) % n
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 - Math.PI / 2
-    const age = (head - i + n) % n
-    disc(img, cx + Math.cos(a) * r, cy + Math.sin(a) * r, 1.25, color, Math.max(0.15, 1 - age * 0.13))
-  }
-}
-
 // Characters the bitmap font does not have, drawn as shapes in the cell at (x, y)
-const SPECIAL = new Set([183, 215, 0x2713, 0x2717, 0x25b8])
+const SPECIAL = new Set([183, 215, 0x2713, 0x2717, 0x25b8, 0x2026, 0x2192])
 function drawSpecial(img, code, x, y, color, a) {
   const cx = x + CW / 2
   const cy = y + CH / 2 + 1
   if (code === 183) disc(img, cx, cy, 1.5, color, a)
+  else if (code === 0x2026) {
+    // three dots on the baseline
+    for (let k = -1; k <= 1; k++) disc(img, cx + k * 3.2, y + 15.5, 1.1, color, a)
+  } else if (code === 0x2192) {
+    strokeLine(img, cx - 4, cy, cx + 4, cy, color, a, 1.4)
+    strokeLine(img, cx + 1, cy - 3, cx + 4, cy, color, a, 1.4)
+    strokeLine(img, cx + 1, cy + 3, cx + 4, cy, color, a, 1.4)
+  }
   else if (code === 215 || code === 0x2717) {
     const s = code === 215 ? 3 : 3.6
     strokeLine(img, cx - s, cy - s, cx + s, cy + s, color, a, 1.5)
@@ -271,20 +268,20 @@ export function asciiOnly(str) {
   return s
 }
 
-// Fit text to a pixel width, ending in "~" when cut
+// Fit text to a pixel width, ending in "…" when cut
 export function fit(str, widthPx) {
   const max = Math.max(0, Math.floor(widthPx / CW))
   const s = asciiOnly(String(str))
   if (max === 0) return ''
-  return s.length > max ? s.slice(0, Math.max(0, max - 1)) + '~' : s
+  return s.length > max ? s.slice(0, Math.max(0, max - 1)) + '…' : s
 }
-// Fit a path to a pixel width, keeping its end (the file name is the part that says what it is): ".." when cut
+// Fit a path to a pixel width, keeping its end (the file name is the part that says what it is): "…" when cut
 export function fitStart(str, widthPx) {
   const max = Math.max(0, Math.floor(widthPx / CW))
   const s = asciiOnly(String(str))
   if (max === 0) return ''
   if (s.length <= max) return s
-  return max < 3 ? s.slice(s.length - max) : '..' + s.slice(s.length - (max - 2))
+  return max < 3 ? s.slice(s.length - max) : '…' + s.slice(s.length - (max - 1))
 }
 // A small rounded label. opts: { color, fill, fillAlpha, stroke, strokeAlpha, bold, textColor }.
 // Returns its width in pixels. `content` may mix text and the drawn symbols.

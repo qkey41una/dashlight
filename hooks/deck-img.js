@@ -5,7 +5,7 @@
 //
 // The picture is a stack of blocks. Optional blocks drop out, lowest priority first, when the
 // pane is short, so the essentials (model, context, limits, main card) always stay.
-import { CW, CH, createImage, mixColor, blend, roundRect, disc, pathInfo, dashed, bar, text, textWidth, fit, fitStart, pill, spinner, strokeLine } from './px.js'
+import { CW, CH, createImage, mixColor, blend, roundRect, disc, pathInfo, dashed, bar, text, textWidth, fit, fitStart, pill, strokeLine } from './px.js'
 import { glyph } from './deck-font.js'
 import { COLORS, settings } from './settings.js'
 
@@ -14,7 +14,9 @@ const C = COLORS
 // Resolved at draw time, so a change of palette or colour option shows at once
 const accentOf = (kind) => ({ main: C.orange, advisor: C.purple, checker: C.blue, swarm: C.green }[kind] || C.amber)
 const docColor = (type) => ({ memory: C.purple, rule: C.amber, skill: C.blue, claude: C.orange }[type] || C.soft)
-const SPIN = ['|', '/', '-', '\\']
+// Marks for where something stands. Running is a still triangle, not a turning one: the picture is redrawn only now and
+// then, and a spinner that does not turn reads as stuck. The light of the call is what moves
+const MARK = { running: '▸', done: '✓', failed: '✗' }
 const MAX_ROWS = 64
 const MAX_COLS = 120
 // One margin and one gap for the whole picture: everything (the header, every card, the text the pane writes under it)
@@ -366,7 +368,7 @@ export function turnPieces(r, changes) {
   // the separator belongs to the piece after it, so a cut never leaves one dangling at the end
   const add = (t, color, bold) => main.push([' \u00b7 ' + t, color, bold])
   main.push([spanText(r.durationMs) || '0s', C2.text, true])
-  main.push([' ' + r.calls + ' tools', C2.soft])
+  main.push([' ' + r.calls + (r.calls === 1 ? ' tool' : ' tools'), C2.soft])
   if (r.edits > 0) {
     add(r.edits + ' edit' + (r.edits === 1 ? '' : 's'), C2.soft)
   }
@@ -516,7 +518,7 @@ function hudRows(view, now, dense) {
   const tools = view.tools || { counts: [], running: [] }
   if (settings.features.tools) {
     const maxPill = 24 * CW
-    const running = tools.running.slice(0, 2).map((t) => ({ text: '   ' + t.name + (t.detail ? ' ' + t.detail : ''), kind: 'run' }))
+    const running = tools.running.slice(0, 2).map((t) => ({ text: MARK.running + ' ' + t.name + (t.detail ? ' ' + t.detail : ''), kind: 'run' }))
     const done = tools.counts.map((t) => ({
       text: (t.fail > 0 && t.ok === 0 ? '✗ ' : '✓ ') + t.name + ' ×' + (t.ok + t.fail),
       kind: t.fail > 0 ? 'fail' : 'ok',
@@ -534,11 +536,7 @@ function hudRows(view, now, dense) {
         }
         pillFlow(img, x, y, w, items, (im, cx, cy, it) => {
           if (it.kind === 'more') return pill(im, cx, cy, it.text, { color: C.dim, strokeAlpha: 0.5 })
-          if (it.kind === 'run') {
-            const wd = pill(im, cx, cy, it.text, { color: C.orange, fill: C.orange, fillAlpha: 0.14, strokeAlpha: 0.85, textColor: C.text })
-            spinner(im, cx + 14, cy + CH / 2 - 1, 4.5, C.orange, now)
-            return wd
-          }
+          if (it.kind === 'run') return pill(im, cx, cy, it.text, { color: C.orange, fill: C.orange, fillAlpha: 0.14, strokeAlpha: 0.85, textColor: C.text })
           const color = it.kind === 'fail' ? C.red : C.green
           return pill(im, cx, cy, it.text, { color, fill: color, fillAlpha: it.kind === 'fail' ? 0.16 : 0.11, strokeAlpha: 0, textColor: it.kind === 'fail' ? C.red : C.soft })
         }, dense ? 1 : 2)
@@ -911,7 +909,7 @@ function header(img, view, w, top) {
     text(img, mode, x, y, modeColor(view.mode))
     x += (mode.length + 1) * CW
   }
-  if (view.switched) x += pill(img, x, y, fit(view.switched.from + ' > ' + view.switched.to, 24 * CW), { color: C.amber, fill: C.amber, fillAlpha: 0.14, textColor: C.amber }) + 6
+  if (view.switched) x += pill(img, x, y, fit(view.switched.from + ' → ' + view.switched.to, 24 * CW), { color: C.amber, fill: C.amber, fillAlpha: 0.14, textColor: C.amber }) + 6
 
   // From the right: demo tag, cost, duration, branch, project
   let rx = w - SIDE
@@ -1024,7 +1022,7 @@ function advisorCard(img, x, y, w, h, view, now, compact, tight) {
       glowAlpha: 0.25,
       glowR: 10,
     })
-    text(img, fit((chip.done && !lit ? '+ ' : '') + chip.label, w - 2 * INSET_X - 20), x + INSET_X + 10, cy, lit ? 0xffffff : chip.done ? C.soft : C.dim)
+    text(img, fit((chip.done && !lit ? '✓ ' : '') + chip.label, w - 2 * INSET_X - 20), x + INSET_X + 10, cy, lit ? 0xffffff : chip.done ? C.soft : C.dim)
     cy += CH + 6
   })
   text(img, 'consults ' + adv.consults + ' · moments inferred', x + INSET_X, y + h - INSET_Y - CH, C.dim)
@@ -1054,7 +1052,7 @@ function agentCard(img, x, y, w, h, a, now) {
   const sinceW = since ? textWidth(since) + 2 * CW : 0
   if (since) text(img, since, x + w - INSET_X - textWidth(since), r1 + CH, C.dim)
   text(img, fit([w >= 30 * CW ? '' : a.role, a.task].filter(Boolean).join(' · '), w - TEXT_X - INSET_X - sinceW), x + TEXT_X, r1 + CH, C.soft)
-  const sg = a.status === 'running' ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
+  const sg = MARK[a.status] || '·'
   const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
   text(img, fit(sg + ' ' + (held ? 'waiting · ' : '') + a.detail, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 2 * CH, color)
   // an agent with no chips shows its latest command, else its latest file, on that row
@@ -1100,7 +1098,7 @@ function docsCard(img, x, y, w, h, view, tile) {
     docs.slice(0, n).forEach((d, i) => {
       const yy = top + (i + 1) * CH
       disc(img, x + INSET_X + 3.2, yy + CH / 2, 3.2, docColor(d.type))
-      const count = d.count > 1 ? ' x' + d.count : ''
+      const count = d.count > 1 ? ' ×' + d.count : ''
       const base = String(d.shown || d.name).split('/').pop()
       text(img, fit(base, x + w - INSET_X - kindX - count.length * CW), kindX, yy, d.kind === 'write' ? C.green : C.text)
       if (count) text(img, count, x + w - INSET_X - count.length * CW, yy, C.dim)
@@ -1111,7 +1109,7 @@ function docsCard(img, x, y, w, h, view, tile) {
     const yy = top + (i + 1) * CH
     disc(img, x + INSET_X + 3.2, yy + CH / 2, 3.2, docColor(d.type))
     text(img, d.kind === 'write' ? 'saved' : 'read', kindX, yy, d.kind === 'write' ? C.green : C.dim, 1, d.kind === 'write')
-    const count = d.count > 1 ? ' x' + d.count : ''
+    const count = d.count > 1 ? ' ×' + d.count : ''
     const nameX = kindX + 7 * CW
     const room = x + w - INSET_X - nameX - count.length * CW
     // the whole path when the view has it (home as ~), its end kept when it does not fit
@@ -1236,7 +1234,7 @@ function agentStrip(img, x, y, w, h, a, now) {
   text(img, name, x + TEXT_X, r1, C.text, 1, true)
   const nameW = textWidth(name) + 2 * CW
   const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
-  const sg = active ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
+  const sg = MARK[a.status] || '·'
   // then what it was asked (the command or the task, as claude-hud writes it) and what it is doing now
   let left = w - TEXT_X - INSET_X - nameW
   let cx = x + TEXT_X + nameW
@@ -1539,7 +1537,7 @@ function stripLines(img, view, now, cols, rows, y0) {
     // as wide as the longest title (14) and a model's name (10)
     text(img, fit(l.name, 14 * CW), SIDE + 2 * CW, yy, l.active ? C.text : C.soft)
     text(img, fit(l.role, 10 * CW), SIDE + 17 * CW, yy, C.dim)
-    text(img, fit((l.active ? SPIN[Math.floor(now / 140) % 4] + ' ' : '. ') + l.status, 12 * CW), SIDE + 28 * CW, yy, l.active ? l.color : C.dim)
+    text(img, fit((l.active ? MARK.running : '·') + ' ' + l.status, 12 * CW), SIDE + 28 * CW, yy, l.active ? l.color : C.dim)
     text(img, fit(l.detail, W - 2 * SIDE - 41 * CW), SIDE + 41 * CW, yy, C.dim)
   })
   return y + max + 1

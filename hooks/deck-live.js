@@ -738,7 +738,7 @@ export async function onTurnStep($, e) {
   if (model !== '' && state.model !== '' && model !== state.model) {
     state.switches.push({ from: state.model, to: model, at: now })
     if (state.switches.length > 20) state.switches.shift()
-    say(now, 'model', 'switched ' + state.model + ' > ' + model)
+    say(now, 'model', 'switched ' + state.model + ' → ' + model)
   }
   if (model !== '') state.model = model
   if (e.effort !== undefined) state.effort = String(e.effort)
@@ -1737,7 +1737,7 @@ function startTimer($) {
       // event, when what is in use changes, and by the 30 second refresh (the spans): in between only the strips are painted
       let res = null
       const key = callsKey(v)
-      // With no line in the strips what moves is in the picture itself (the two-column layout's links, the spinners): that
+      // With no line in the strips what moves is in the picture itself (the two-column layout's links, the pulse of a status dot): that
       // is drawn every second. A wait pulses its card, so it is drawn every few seconds even with a line lit
       const lit = view.strips && view.strips.lines.length > 0
       const every = !lit ? STILL_REDRAW_MS : v.attention ? WAIT_REDRAW_MS : Infinity
@@ -2014,7 +2014,7 @@ export function listsTree(Box, Text, Button, v, Link) {
               Text({ color: hex(C.dim), children: ['  ' + (it.open ? '\u25be ' : '\u25b8 ')] }),
               Text({ color: hex(w ? C.green : C.dim), children: [(w ? 'saved ' : 'read  ')] }),
               Text({ wrap: 'truncate-start', children: [printable(it.path)] }),
-              Text({ color: hex(C.dim), children: [it.count > 1 ? '  x' + it.count : ''] }),
+              Text({ color: hex(C.dim), children: [it.count > 1 ? '  ×' + it.count : ''] }),
             ],
           }),
         )

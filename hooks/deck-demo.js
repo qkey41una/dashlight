@@ -204,7 +204,7 @@ export function demoState(t) {
       id: 'a1',
       kind: 'swarm',
       label: 'Haiku 5.5',
-      role: 'swarm x6',
+      role: 'swarm ×6',
       status: swarmDone >= 1 ? 'done' : 'running',
       cost: 0.02 + 0.05 * clamp01((t - 6) / 7),
       ctxPct: Math.round(8 + 24 * clamp01((t - 6) / 7)),
@@ -233,7 +233,7 @@ export function demoState(t) {
   add(20, 'model', 'switched Sonnet 5.5 > Opus 5.5')
   add(2.5, 'advisor', 'plan check · what did the plan miss?')
   add(5, 'advisor', 'reviewed · plan holds')
-  add(6, 'haiku', 'spawned · swarm x6')
+  add(6, 'haiku', 'spawned · swarm ×6')
   add(6.5, 'sonnet', 'spawned · checker')
   add(7, 'main', 'Read architecture.md')
   add(9, 'update', 'src/auth/session.ts  +42 -7', 'edit')

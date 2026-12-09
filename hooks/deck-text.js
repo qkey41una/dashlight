@@ -84,7 +84,7 @@ export function textRows(els, v, now) {
   // header: model, effort, a recent switch, then project, branch, time, cost
   const head = [[v.model || 'model -', v.model ? C.orange : C.dim, true], [v.effort ? ' ' + v.effort : '', C.dim]]
   if (modeText(v.mode)) head.push([' ' + modeText(v.mode), modeColor(v.mode)])
-  if (v.switched) head.push(['  ' + v.switched.from + ' > ' + v.switched.to, C.amber])
+  if (v.switched) head.push(['  ' + v.switched.from + ' → ' + v.switched.to, C.amber])
   const tail = []
   if (v.project) tail.push(v.project)
   if (f.git && v.branch) tail.push('git:' + v.branch + (v.dirty ? '*' : ''))
@@ -177,7 +177,7 @@ export function textRows(els, v, now) {
     const t = v.docsTotals || { read: 0, write: 0 }
     out.push(row([[' ', undefined]]))
     out.push(row([['docs ', C.soft, true], [t.read + ' read · ' + t.write + ' saved', C.dim]]))
-    for (const d of (v.docs || []).slice(0, 5)) out.push(row([[(d.kind === 'write' ? 'saved ' : 'read  '), d.kind === 'write' ? C.green : C.dim], [d.name, C.text], [d.count > 1 ? '  x' + d.count : '', C.dim]]))
+    for (const d of (v.docs || []).slice(0, 5)) out.push(row([[(d.kind === 'write' ? 'saved ' : 'read  '), d.kind === 'write' ? C.green : C.dim], [d.name, C.text], [d.count > 1 ? '  ×' + d.count : '', C.dim]]))
   }
   return out
 }
