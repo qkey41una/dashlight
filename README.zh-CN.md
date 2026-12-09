@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-Claude Code 的实时仪表盘，放在侧边面板里。它显示 claude-hud 有的那些数字，再加上数字背后的 agent、工具和文件，画成一张真正的图片：柔和的卡片、沿虚线移动的圆点、透明背景，终端本身的背景会透出来。
+Claude Code 的实时仪表盘，放在侧边面板里。它显示 claude-hud 有的那些数字，再加上数字背后的 agent、工具和文件，画成一张真正的图片：柔和的卡片、跑向正在调用对象的流光、透明背景，终端本身的背景会透出来。
 
 <p align="center">
   <img src="docs/hero.png" alt="Ghostty 窗口里，dashlight 停靠在一段对话旁边：用量仪表、权限检查、顾问、子 agent 和读取的文件" width="900">

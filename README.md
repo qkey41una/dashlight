@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-A live dashboard for Claude Code, in a side pane. It shows what claude-hud shows, plus the agents, tools and files behind the numbers, drawn as a real picture: soft cards, round dots that travel along dashed links, and a transparent background so your terminal shows through.
+A live dashboard for Claude Code, in a side pane. It shows what claude-hud shows, plus the agents, tools and files behind the numbers, drawn as a real picture: soft cards, a beam of light running to whatever is being called, and a transparent background so your terminal shows through.
 
 <p align="center">
   <img src="docs/hero.png" alt="dashlight docked beside a conversation in a Ghostty window: usage gauges, the turn, permission checks, the advisor, subagents and the files read" width="900">
