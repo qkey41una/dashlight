@@ -38,7 +38,7 @@ export function digestRows(els, v) {
   if (f.todos || f.tools) {
     const run = v.tools && v.tools.running[0]
     if (f.todos && v.todos && v.todos.total > 0) out.push(row('work', [['\u25b8 ', C.orange], [clip(v.todos.current || 'todo list', 40), C.text], ['  (' + v.todos.done + '/' + v.todos.total + ')', C.dim]]))
-    else if (f.tools && run) out.push(row('work', [['\u25d0 ', C.orange], [clip(run.name + (run.detail ? ' ' + run.detail : ''), 40), C.text]]))
+    else if (f.tools && run) out.push(row('work', [['\u25b8 ', C.orange], [clip(run.name + (run.detail ? ' ' + run.detail : ''), 40), C.text]]))
     else out.push(row('work', [['\u25b8 ', C.dim], [f.todos ? 'no todo list' : 'nothing running', C.dim]]))
   }
   if (f.tools) {
@@ -115,7 +115,7 @@ export function textRows(els, v, now) {
   }
   if (f.tools && v.tools && (v.tools.counts.length > 0 || v.tools.running.length > 0)) {
     const pieces = []
-    for (const t of v.tools.running.slice(0, 2)) pieces.push(['◐ ' + t.name + (t.detail ? ' ' + t.detail : '') + '  ', C.orange])
+    for (const t of v.tools.running.slice(0, 2)) pieces.push(['▸ ' + t.name + (t.detail ? ' ' + t.detail : '') + '  ', C.orange])
     for (const t of v.tools.counts.slice(0, 6)) pieces.push([(t.fail > 0 && t.ok === 0 ? '✗ ' : '✓ ') + t.name + ' ×' + (t.ok + t.fail) + '  ', t.fail > 0 && t.ok === 0 ? C.red : C.green])
     out.push(row(pieces))
   }

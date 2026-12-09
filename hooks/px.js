@@ -281,7 +281,7 @@ export function fitStart(str, widthPx) {
   const s = asciiOnly(String(str))
   if (max === 0) return ''
   if (s.length <= max) return s
-  return max < 3 ? s.slice(s.length - max) : '…' + s.slice(s.length - (max - 1))
+  return max < 2 ? s.slice(s.length - max) : '…' + s.slice(s.length - (max - 1))
 }
 // A small rounded label. opts: { color, fill, fillAlpha, stroke, strokeAlpha, bold, textColor }.
 // Returns its width in pixels. `content` may mix text and the drawn symbols.

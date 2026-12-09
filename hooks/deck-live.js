@@ -1906,7 +1906,7 @@ export function shellsTree(Box, Text, Button, v) {
   const out = []
   for (const it of v.shells.items) {
     const color = it.status === 'running' ? C.orange : it.status === 'done' ? C.green : it.status === 'failed' ? C.red : it.status === 'quiet' ? C.amber : C.dim
-    const mark = it.status === 'running' ? '\u25d0' : it.status === 'done' ? '\u2713' : it.status === 'failed' ? '\u2717' : '\u25cb'
+    const mark = it.status === 'running' ? '\u25b8' : it.status === 'done' ? '\u2713' : it.status === 'failed' ? '\u2717' : '\u25cb'
     out.push(
       Button({
         plain: true,
@@ -1947,7 +1947,7 @@ export function listsTree(Box, Text, Button, v, Link) {
     if (cl.open) {
       for (const it of cl.items) {
         const color = it.status === 'running' ? C.orange : it.status === 'failed' ? C.red : C.green
-        const mark = it.status === 'running' ? '\u25d0' : it.status === 'failed' ? '\u2717' : '\u2713'
+        const mark = it.status === 'running' ? '\u25b8' : it.status === 'failed' ? '\u2717' : '\u2713'
         out.push(
           Button({
             plain: true,
@@ -2264,7 +2264,7 @@ export function bandPieces(v) {
     const running = v.tools.running[0]
     const shown = v.tools.counts.slice(0, 3)
     if (running || shown.length > 0) sep()
-    if (running) pieces.push(['\u25d0 ' + running.name + ' ', C.orange])
+    if (running) pieces.push(['\u25b8 ' + running.name + ' ', C.orange])
     for (const t of shown) pieces.push([(t.fail > 0 && t.ok === 0 ? '\u2717' : '\u2713') + t.name + '\u00d7' + (t.ok + t.fail) + ' ', t.fail > 0 && t.ok === 0 ? C.red : C.green])
   }
   const cache = f.cache ? cachePill(v.cache) : null

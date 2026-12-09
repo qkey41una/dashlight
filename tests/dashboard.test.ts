@@ -1450,9 +1450,9 @@ const GOLDEN: Record<string, string> = {
   'dark-64x44-run': 'a4f4fbc1:640x968',
   'dark-64x44-end': '99273c03:640x968',
   'light-64x40-run': '69d48ec5:640x836',
-  'dark-50x26-narrow': '0140e2a4:500x572',
+  'dark-50x26-narrow': '0441f2aa:500x572',
   'dark-64x40-empty': 'e900618b:640x814',
-  'solid-64x30-run': '18d978c5:640x660',
+  'solid-64x30-run': '21d56025:640x660',
   // GOLDEN-END
 }
 

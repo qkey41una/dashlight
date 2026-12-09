@@ -979,7 +979,7 @@ function mainCard(img, x, y, w, h, view, now, nameAgent) {
   const g = nameAgent ? [...(view.agents || [])].reverse().find((q) => q.status === 'running') : null
   const gx = x + TEXT_X + 8 * CW + 5 * 18 + 3 * CW
   if (g && x + w - INSET_X - gx > 10 * CW) {
-    text(img, fit('> ' + g.label + '  ' + (g.detail || g.task || ''), x + w - INSET_X - gx), gx, r3, accentOf(g.kind))
+    text(img, fit(MARK.running + ' ' + g.label + '  ' + (g.detail || g.task || ''), x + w - INSET_X - gx), gx, r3, accentOf(g.kind))
     if (!shownAgents.includes(g.id)) shownAgents.push(g.id)
   }
 }
@@ -1525,7 +1525,7 @@ function stripLines(img, view, now, cols, rows, y0) {
   const lines = [
     { color: C.orange, name: view.model || 'model', role: 'main', status: view.main.status, detail: view.main.task, active: view.main.status !== 'idle' && view.main.status !== 'done' },
   ]
-  if (settings.features.advisor) lines.push({ color: C.purple, name: view.advisor.label, role: 'advisor', status: view.advisor.status, detail: view.advisor.consults + ' consults', active: view.advisor.status === 'consulting' })
+  if (settings.features.advisor) lines.push({ color: C.purple, name: view.advisor.label, role: 'advisor', status: view.advisor.status, detail: view.advisor.consults + (view.advisor.consults === 1 ? ' consult' : ' consults'), active: view.advisor.status === 'consulting' })
   const room = Math.max(1, rows - y)
   const stripPick = settings.features.agents ? pickAgents(view.agents, Math.max(0, room - lines.length)) : []
   shownAgents = stripPick.map((a) => a.id)
@@ -1537,7 +1537,7 @@ function stripLines(img, view, now, cols, rows, y0) {
     // as wide as the longest title (14) and a model's name (10)
     text(img, fit(l.name, 14 * CW), SIDE + 2 * CW, yy, l.active ? C.text : C.soft)
     text(img, fit(l.role, 10 * CW), SIDE + 17 * CW, yy, C.dim)
-    text(img, fit((l.active ? MARK.running : '·') + ' ' + l.status, 12 * CW), SIDE + 28 * CW, yy, l.active ? l.color : C.dim)
+    text(img, fit((l.active ? MARK.running : MARK[l.status] || '·') + ' ' + l.status, 12 * CW), SIDE + 28 * CW, yy, l.active ? l.color : C.dim)
     text(img, fit(l.detail, W - 2 * SIDE - 41 * CW), SIDE + 41 * CW, yy, C.dim)
   })
   return y + max + 1

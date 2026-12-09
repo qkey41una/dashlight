@@ -230,7 +230,7 @@ export function demoState(t) {
   const add = (at, who, text, kind) => {
     if (t >= at) log.push({ at, who, text, kind: kind || 'info' })
   }
-  add(20, 'model', 'switched Sonnet 5.5 > Opus 5.5')
+  add(20, 'model', 'switched Sonnet 5.5 → Opus 5.5')
   add(2.5, 'advisor', 'plan check · what did the plan miss?')
   add(5, 'advisor', 'reviewed · plan holds')
   add(6, 'haiku', 'spawned · swarm ×6')
