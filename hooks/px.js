@@ -275,6 +275,85 @@ export function fit(str, widthPx) {
   if (max === 0) return ''
   return s.length > max ? s.slice(0, Math.max(0, max - 1)) + '…' : s
 }
+// Fit a file's name to a pixel width, cutting its middle: the start tells which file, the end what kind
+export function fitMiddle(str, widthPx) {
+  const max = Math.max(0, Math.floor(widthPx / CW))
+  const s = asciiOnly(String(str))
+  if (s.length <= max) return s
+  if (max < 5) return fit(s, widthPx)
+  const tail = Math.min(Math.ceil((max - 1) / 2), 12)
+  return s.slice(0, max - 1 - tail) + '…' + s.slice(s.length - tail)
+}
+
+// The picture at another size, each new pixel the average of the area it covers (colour weighted by opacity), so a line
+// one pixel thin grows fainter and is never lost
+export function resample(img, w, h) {
+  const spans = (from, to) => {
+    const out = []
+    for (let i = 0; i < to; i++) {
+      const a = (i * from) / to
+      const b = ((i + 1) * from) / to
+      const list = []
+      for (let k = Math.floor(a); k < b && k < from; k++) list.push(k, (Math.min(b, k + 1) - Math.max(a, k)) / (b - a))
+      out.push(list)
+    }
+    return out
+  }
+  const xs = spans(img.w, w)
+  const ys = spans(img.h, h)
+  const src = img.data
+  // across first, premultiplied; then down
+  const mid = new Float32Array(w * img.h * 4)
+  for (let y = 0; y < img.h; y++) {
+    for (let x = 0; x < w; x++) {
+      const list = xs[x]
+      let r = 0
+      let g = 0
+      let b = 0
+      let a = 0
+      for (let i = 0; i < list.length; i += 2) {
+        const o = (y * img.w + list[i]) * 4
+        const al = src[o + 3] * list[i + 1]
+        if (al === 0) continue
+        r += src[o] * al
+        g += src[o + 1] * al
+        b += src[o + 2] * al
+        a += al
+      }
+      const d = (y * w + x) * 4
+      mid[d] = r
+      mid[d + 1] = g
+      mid[d + 2] = b
+      mid[d + 3] = a
+    }
+  }
+  const data = new Uint8Array(w * h * 4)
+  for (let y = 0; y < h; y++) {
+    const list = ys[y]
+    for (let x = 0; x < w; x++) {
+      let r = 0
+      let g = 0
+      let b = 0
+      let a = 0
+      for (let i = 0; i < list.length; i += 2) {
+        const o = (list[i] * w + x) * 4
+        const wt = list[i + 1]
+        r += mid[o] * wt
+        g += mid[o + 1] * wt
+        b += mid[o + 2] * wt
+        a += mid[o + 3] * wt
+      }
+      if (a === 0) continue
+      const d = (y * w + x) * 4
+      data[d] = r / a + 0.5
+      data[d + 1] = g / a + 0.5
+      data[d + 2] = b / a + 0.5
+      data[d + 3] = a + 0.5
+    }
+  }
+  return { w, h, data }
+}
+
 // Fit a path to a pixel width, keeping its end (the file name is the part that says what it is): "…" when cut
 export function fitStart(str, widthPx) {
   const max = Math.max(0, Math.floor(widthPx / CW))

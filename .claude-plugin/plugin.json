@@ -1,6 +1,6 @@
 {
   "name": "dashlight",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "dashlight: a live dashboard for Claude Code. Model, context, plan limits, tools, todos, agents and the markdown files Claude reads, in one panel",
   "license": "MIT",
   "author": {

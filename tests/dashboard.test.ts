@@ -102,6 +102,9 @@ import { drawDeckImage, pickAgents, layoutPills, cachePill, trendScale, turnPiec
 import { encodePng } from '../hooks/png.js'
 import { createImage, text as pxText, fit, CW, CH } from '../hooks/px.js'
 import { demoState } from '../hooks/deck-demo.js'
+import { parseCell } from '../hooks/cell.js'
+import { resample, fitMiddle } from '../hooks/px.js'
+import { withoutCd } from '../hooks/deck-img.js'
 import { parseTranscript, shellStatus, tailLines, stripAnsi } from '../hooks/shells.js'
 import { digestRows } from '../hooks/deck-text.js'
 import { replayTranscript } from '../hooks/replay.js'
@@ -1451,7 +1454,7 @@ const GOLDEN: Record<string, string> = {
   'dark-64x44-end': '99273c03:640x968',
   'light-64x40-run': '69d48ec5:640x836',
   'dark-50x26-narrow': '0441f2aa:500x572',
-  'dark-64x40-empty': 'e900618b:640x814',
+  'dark-64x40-empty': 'd05a2ac3:640x814',
   'solid-64x30-run': '21d56025:640x660',
   // GOLDEN-END
 }
@@ -2951,6 +2954,46 @@ test('while a call stays under way the middle picture is not redrawn on a clock'
   expect(blits).not.toContain('deck')
   end({ result: 'x' })
   await call
+  await ui.unmount()
+})
+
+test('a thin line is not lost when the picture is brought down to smaller cells', () => {
+  const img = { w: 10, h: 10, data: new Uint8Array(400) }
+  // one row of pixels, at every height it may fall
+  for (let row = 0; row < 10; row++) {
+    img.data.fill(0)
+    for (let x = 0; x < 10; x++) img.data.set([200, 100, 50, 255], (row * 10 + x) * 4)
+    const small = resample(img, 8, 8)
+    const alpha = [...Array(8).keys()].reduce((s, y) => s + small.data[y * 8 * 4 + 3], 0)
+    expect(Math.abs(alpha - 255 * 0.8)).toBeLessThan(3) // all of it is still there, spread over what covers it
+    const lit = [...Array(8).keys()].find((y) => small.data[y * 8 * 4 + 3] > 0)!
+    expect([...small.data.slice(lit * 32, lit * 32 + 3)]).toEqual([200, 100, 50]) // its colour is its own
+  }
+})
+
+test('the cell size is taken only when it can be one; commands lose their cd, file names their middle', () => {
+  expect(parseCell('8 20\n')).toEqual({ w: 8, h: 20 })
+  for (const bad of ['', '0 0', 'x', '8', '900 20']) expect(parseCell(bad)).toBe(null)
+  expect(withoutCd('cd ~/a/b && git add x')).toBe('git add x')
+  expect(withoutCd('cd "/a b"; cd c && ls')).toBe('ls')
+  expect(withoutCd('cd /only')).toBe('cd /only')
+  expect(withoutCd('echo cd x && ls')).toBe('echo cd x && ls')
+  expect(fitMiddle('tools-github-profile-card.md', 20 * CW)).toBe('tools-git…le-card.md')
+  expect(fitMiddle('log.md', 20 * CW)).toBe('log.md')
+})
+
+test('where the cells are small the three pictures are made to their size', async ($, on) => {
+  const clock = mock.clock(on)
+  resetDeck()
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '8 20\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  const ui = await $.ui.mount({ ...DECK, props: { ...DECK.props, bodyColumns: 64 }, surface: 'terminal' })
+  await clock.advance(30000) // the pane asks the terminal again every half minute
+  for (const key of ['beam-l', 'deck', 'beam-r']) {
+    const image: any = await ui.find({ key })
+    const bytes = fromBase64(image.props.source.png)
+    const view = new DataView(bytes.buffer, bytes.byteOffset)
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([image.props.columns * 8, image.props.rows * 20])
+  }
   await ui.unmount()
 })
 

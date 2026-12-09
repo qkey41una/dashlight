@@ -6,6 +6,7 @@ import { scanEnv } from './env.js'
 import { bashNotes } from './bash-notes.js'
 import { settings, applyOptions, resolveRenderer } from './settings.js'
 import {
+  refreshCell,
   DECK_PANE,
   startDemo,
   stopDemo,
@@ -173,6 +174,7 @@ export function register(on, options) {
       })
       await setSession($, workDir, homeDir)
       // Delayed work must not leave an unhandled rejection behind
+      $.clock.after(100, () => refreshCell($).catch(() => {}))
       $.clock.after(150, () => loadEnv($).catch(() => {}))
       $.clock.after(400, () => refreshTitle($).catch(() => {}))
       $.clock.after(450, () => refreshTranscript($).catch(() => {}))

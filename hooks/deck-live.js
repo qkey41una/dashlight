@@ -1,12 +1,13 @@
 // The live agent dashboard: keeps the session's state, updates it from real events, turns it into
 // the plain "view" the picture draws (the demo builds the same view), and builds the pane.
 // Every function that takes `$` only reads or draws; none changes what a tool, turn or agent does.
-import { drawDeckImage, beamStrip, STRIP_ROWS, cachePill, shortSpan, modeText, modeColor, sinceText } from './deck-img.js'
+import { drawDeckImage, beamStrip, withoutCd, STRIP_ROWS, cachePill, shortSpan, modeText, modeColor, sinceText } from './deck-img.js'
+import { readCell } from './cell.js'
 import { textRows, digestRows } from './deck-text.js'
 import { COLORS, settings, hex } from './settings.js'
 import { demoState, DEMO_SECONDS } from './deck-demo.js'
 import { encodePng } from './png.js'
-import { CW, CH } from './px.js'
+import { resample, CW, CH } from './px.js'
 import { toBase64 } from './b64.js'
 import { parseTranscript, tailLines, stripAnsi } from './shells.js'
 import { replayTranscript } from './replay.js'
@@ -29,6 +30,7 @@ let toolSeq = 0
 let breakdownQueued = false
 let shellTimer = null
 let agentTimer = null
+let cell = null // the terminal's cell in pixels, when it can be told
 
 // A call that may return a promise: one that rejects must not go unhandled
 function quiet(p) {
@@ -206,7 +208,7 @@ function baseName(path) {
 function targetOf(e) {
   if (e.tool === 'Skill' && typeof e.skill === 'string' && e.skill !== '') return clean(e.skill, 28)
   for (const key of ['file_path', 'path', 'notebook_path']) if (typeof e[key] === 'string' && e[key] !== '') return clean(baseName(e[key]), 28)
-  for (const key of ['pattern', 'command', 'url', 'query']) if (typeof e[key] === 'string' && e[key] !== '') return clean(e[key], 28)
+  for (const key of ['pattern', 'command', 'url', 'query']) if (typeof e[key] === 'string' && e[key] !== '') return clean(key === 'command' ? withoutCd(e[key]) : e[key], 28)
   return ''
 }
 
@@ -1682,6 +1684,16 @@ function slice(img, x0, w) {
   return { w, h: img.h, data }
 }
 const pngOf = (img) => ({ png: toBase64(encodePng(img.data, img.w, img.h)) })
+// Where the terminal's cells are smaller than the picture's, it is brought to their size here, so the terminal shows it
+// pixel for pixel: left to the terminal, thin strokes drop out. `size` is the box in cells
+const fitted = (img, size) => (size && cell && cell.w < CW ? resample(img, size.columns * cell.w, size.rows * cell.h) : img)
+
+export async function refreshCell($) {
+  const found = await readCell($)
+  const changed = JSON.stringify(found) !== JSON.stringify(cell)
+  cell = found
+  if (changed) quiet($.ui.invalidate('ui.render'))
+}
 
 // The picture in three: the cards in the middle, and a column on each side where the lines of the calls run. Drawing the
 // whole picture takes about half a second where a mod runs; a strip a column wide takes a few milliseconds, so the
@@ -1691,20 +1703,21 @@ function frameSource(v, now, cols, avail) {
   const k = cellFactor()
   const { img, rows, agentsShown, beams } = drawDeckImage(v, now, cols, Math.floor(avail * k), { split: true })
   const total = Math.round(img.w / CW)
-  const strips = { left: slice(img, 0, CW), right: slice(img, img.w - CW, CW), rightX: img.w - CW, lines: beams }
+  // rounded up: a box shorter than the picture's shape would shrink each of the three sideways and open gaps between
+  // them (it never passes `avail`, the picture having been drawn from floor(avail * k) rows)
+  const boxRows = Math.max(1, Math.min(avail, Math.ceil(rows / k)))
+  const strips = { left: slice(img, 0, CW), right: slice(img, img.w - CW, CW), rightX: img.w - CW, lines: beams, rows: boxRows }
   return {
-    source: pngOf(slice(img, CW, img.w - 2 * CW)),
+    source: pngOf(fitted(slice(img, CW, img.w - 2 * CW), { columns: total - 2, rows: boxRows })),
     ...stripSources(strips, now),
     strips,
-    // rounded up: a box shorter than the picture's shape would shrink each of the three sideways and open gaps between
-    // them (it never passes `avail`, the picture having been drawn from floor(avail * k) rows)
-    rows: Math.max(1, Math.min(avail, Math.ceil(rows / k))),
+    rows: boxRows,
     columns: total - 2,
     total,
     agentsShown,
   }
 }
-const stripSource = (s, side, now) => pngOf(beamStrip(s[side], s.lines, side, side === 'left' ? 0 : s.rightX, now))
+const stripSource = (s, side, now) => pngOf(fitted(beamStrip(s[side], s.lines, side, side === 'left' ? 0 : s.rightX, now), { columns: 1, rows: s.rows }))
 const stripSources = (s, now) => ({ left: stripSource(s, 'left', now), right: stripSource(s, 'right', now) })
 
 // What is being used just now: when this changes, the middle picture has to be drawn again
@@ -1790,7 +1803,13 @@ function startTimer($) {
 
 // Once a pane is up, redraw every 30 seconds so elapsed time and reset countdowns stay current
 function keepFresh($) {
-  if (slowTimer === null) slowTimer = $.clock.every(30000, () => quiet($.ui.invalidate('ui.render')))
+  // (the window may have moved to a screen with other cells since)
+  if (slowTimer === null) {
+    slowTimer = $.clock.every(30000, () => {
+      quiet(refreshCell($))
+      quiet($.ui.invalidate('ui.render'))
+    })
+  }
 }
 
 async function touch($) {
@@ -1831,6 +1850,7 @@ export function demoActive(now) {
 }
 
 export function resetDeck() {
+  cell = null
   inlineOpen = false
   state = freshState()
   demoStart = null

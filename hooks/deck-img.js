@@ -5,7 +5,7 @@
 //
 // The picture is a stack of blocks. Optional blocks drop out, lowest priority first, when the
 // pane is short, so the essentials (model, context, limits, main card) always stay.
-import { CW, CH, createImage, mixColor, blend, roundRect, disc, pathInfo, dashed, bar, text, textWidth, fit, fitStart, pill, strokeLine } from './px.js'
+import { CW, CH, createImage, mixColor, blend, roundRect, disc, pathInfo, dashed, bar, text, textWidth, fit, fitStart, fitMiddle, pill, strokeLine } from './px.js'
 import { glyph } from './deck-font.js'
 import { COLORS, settings } from './settings.js'
 
@@ -608,7 +608,7 @@ function hudRows(view, now, dense) {
             const nums = ' +' + f.added + ' -' + f.removed
             const room = x + w - (bx + textWidth(a + r + files)) - 2 * CW
             if (room > 12 * CW) {
-              const label = fit(name, room - textWidth(nums))
+              const label = fitMiddle(name, room - textWidth(nums))
               const lx = x + w - textWidth(label + nums)
               text(img, label, lx, y, C.text)
               text(img, ' +' + f.added, lx + textWidth(label), y, C.green)
@@ -783,7 +783,7 @@ function hudRows(view, now, dense) {
           // the last two parts of the path: the file and the folder it is in
           const short = f.path.split('/').slice(-2).join('/')
           const nums = '+' + f.added + ' -' + f.removed
-          text(img, fit(short, w - textWidth(nums) - 3 * CW), x, y, C.text)
+          text(img, fitMiddle(short, w - textWidth(nums) - 3 * CW), x, y, C.text)
           const nx = x + w - textWidth(nums)
           text(img, '+' + f.added, nx, y, C.green, 1, true)
           text(img, ' -' + f.removed, nx + textWidth('+' + f.added), y, C.red, 1, true)
@@ -966,7 +966,7 @@ function mainCard(img, x, y, w, h, view, now, nameAgent) {
   const r2 = r1 + CH
   const r3 = r2 + CH
   statusDot(img, x, r1, accent, active, now)
-  const title = (view.model || 'model') + ' · ' + (view.effort || '-')
+  const title = (view.model || 'model') + (view.effort ? ' · ' + view.effort : '')
   const status = att ? 'waiting for you' : view.main.status
   const room = w - TEXT_X - INSET_X - (status.length + 2) * CW
   text(img, fit(title + (room > 24 * CW ? ' · main session' : ''), room), x + TEXT_X, r1, active ? accent : C.text, 1, true)
@@ -1100,7 +1100,7 @@ function docsCard(img, x, y, w, h, view, tile) {
       disc(img, x + INSET_X + 3.2, yy + CH / 2, 3.2, docColor(d.type))
       const count = d.count > 1 ? ' ×' + d.count : ''
       const base = String(d.shown || d.name).split('/').pop()
-      text(img, fit(base, x + w - INSET_X - kindX - count.length * CW), kindX, yy, d.kind === 'write' ? C.green : C.text)
+      text(img, fitMiddle(base, x + w - INSET_X - kindX - count.length * CW), kindX, yy, d.kind === 'write' ? C.green : C.text)
       if (count) text(img, count, x + w - INSET_X - count.length * CW, yy, C.dim)
     })
     return
@@ -1116,6 +1116,12 @@ function docsCard(img, x, y, w, h, view, tile) {
     text(img, d.shown ? fitStart(d.shown, room) : fit(d.name, room), nameX, yy, C.text)
     if (count) text(img, count, x + w - INSET_X - count.length * CW, yy, C.dim)
   })
+}
+
+// A command without the `cd somewhere &&` in front of it: where it ran is not what it did, and it took the whole line
+export function withoutCd(command) {
+  const rest = String(command).replace(/^(\s*cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)\s*(&&|;|\n))+\s*/, '')
+  return rest === '' ? String(command) : rest
 }
 
 // The commands Claude ran in the main loop, newest first: a dot for how each ended, then the command
@@ -1134,7 +1140,7 @@ function scriptsCard(img, x, y, w, h, view) {
   cl.items.slice(0, n).forEach((c, i) => {
     const yy = top + (i + 1) * CH
     disc(img, x + INSET_X + 3.2, yy + CH / 2, 3.2, c.status === 'failed' ? C.red : c.status === 'running' ? C.orange : C.green)
-    text(img, fit(c.command.split('\n')[0], x + w - INSET_X - textX), textX, yy, c.status === 'failed' ? C.red : C.text)
+    text(img, fit(withoutCd(c.command).split('\n')[0], x + w - INSET_X - textX), textX, yy, c.status === 'failed' ? C.red : C.text)
   })
 }
 
