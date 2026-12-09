@@ -1890,7 +1890,40 @@ const whoColor = (who) =>
 
 // Which way to draw: what the user chose, or what the terminal can show
 function rendererNow() {
+  // an Image the terminal will not draw shows only its words: with the choice left to `auto`, text is shown instead
+  if (settings.renderer === 'auto' && imageRefused !== null) return 'text'
   return settings.renderer === 'auto' ? settings.detected : settings.renderer
+}
+
+// Whether the terminal draws the picture. Asked once the pane is up, and again now and then: a blit is refused with a
+// reason when the Image draws its words. `imageRefused` is that reason once it was; `lastDeny` any other refusal
+let imageRefused = null
+let lastDeny = null
+let probeAt = 0
+const PROBE_EVERY_MS = 10000
+
+export function resetImageProbe() {
+  imageRefused = null
+  lastDeny = null
+  probeAt = 0
+}
+
+function probeImage($, source) {
+  const now = Date.now()
+  if (now - probeAt < PROBE_EVERY_MS) return
+  probeAt = now
+  $.clock.after(250, async () => {
+    try {
+      const res = await $.ui.blit({ requestId: DECK_PANE, key: 'deck', source })
+      lastDeny = res && res.deny ? String(res.deny) : null
+      if (lastDeny !== null && (res.fix || /\balt\b/i.test(lastDeny))) {
+        imageRefused = lastDeny
+        quiet($.ui.invalidate('ui.render'))
+      }
+    } catch (err) {
+      // nothing is learnt from it
+    }
+  })
 }
 
 // The event log rows, as text. Used under the picture, and in text mode. What the user typed is not in them.
@@ -2228,6 +2261,7 @@ export async function paneTree($, e) {
   view = { cols, rasterRows, avail, fullAt: now, key: callsKey(v), strips: frame.strips }
   lastLayout.pictureColumns = frame.total
   lastLayout.pictureRows = rasterRows
+  probeImage($, frame.source)
   if (needsAnimation(v, now)) startTimer($)
 
   // an agent the picture had no card for is written under it, so a running one is never out of sight
@@ -2260,6 +2294,7 @@ export function layoutInfo() {
     'drawn with the ' + i.renderer + ' renderer' + (i.pictureColumns ? ': picture ' + i.pictureColumns + ' columns x ' + i.pictureRows + ' rows' : ''),
     'asked for ' + settings.paneColumns + ' columns (pane_columns); the pane may give less',
     'cell height / width taken as ' + settings.cellRatio + ' (cell_ratio)',
+    imageRefused !== null ? 'the terminal does not draw the picture (' + imageRefused + '): text is shown' : lastDeny !== null ? 'the last picture update was refused: ' + lastDeny : 'the terminal has taken the picture',
   ]
   return lines.join('\n')
 }

@@ -2949,7 +2949,7 @@ test('the pane draws the picture in three, and while a call runs only the two st
   await ui.find({ key: 'deck' }) // the redraw the call asked for, which notes its line
   await clock.advance(400)
   expect(blits).toContain('beam-l')
-  expect(blits).not.toContain('deck')
+  expect(blits.filter((k) => k === 'deck').length).toBeLessThanOrEqual(1) // the one that asks whether the terminal draws it
   await ui.unmount()
 })
 
@@ -2966,7 +2966,7 @@ test('while a call stays under way the middle picture is not redrawn on a clock'
   await clock.advance(10000)
   expect(blits).toContain('beam-r')
   expect(blits).not.toContain('beam-l') // a command's line runs on the right only
-  expect(blits).not.toContain('deck')
+  expect(blits.filter((k) => k === 'deck').length).toBeLessThanOrEqual(1) // the one that asks whether the terminal draws it
   end({ result: 'x' })
   await call
   await ui.unmount()
@@ -2996,6 +2996,17 @@ test('the cell size is taken only when it can be one; commands lose their cd, fi
   expect(withoutCd('echo cd x && ls')).toBe('echo cd x && ls')
   expect(fitMiddle('tools-github-profile-card.md', 20 * CW)).toBe('tools-git…le-card.md')
   expect(fitMiddle('log.md', 20 * CW)).toBe('log.md')
+})
+
+test('a terminal that will not draw the picture gets the text version, and /deck asks again', async ($, on) => {
+  const clock = mock.clock(on)
+  resetDeck()
+  on('ui.blit', () => ({ value: { deny: 'the Image draws its alt there' } }))
+  const ui = await $.ui.mount({ ...DECK, props: { ...DECK.props, bodyColumns: 64 }, surface: 'terminal' })
+  expect(await ui.find({ type: 'Image' })).toBeDefined()
+  await clock.advance(1000) // the probe goes out
+  expect(await ui.find({ type: 'Image' })).toBeUndefined()
+  await ui.unmount()
 })
 
 test('where the cells are small the three pictures are made to their size', async ($, on) => {

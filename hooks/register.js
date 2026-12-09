@@ -7,6 +7,7 @@ import { bashNotes } from './bash-notes.js'
 import { settings, applyOptions, resolveRenderer } from './settings.js'
 import {
   refreshCell,
+  resetImageProbe,
   DECK_PANE,
   startDemo,
   stopDemo,
@@ -99,6 +100,7 @@ async function loadEnv($) {
 // What a freshly opened dashboard re-reads, however it was opened: the config counts, the session name and
 // what the transcript holds (shells, the permission mode)
 function refreshOnOpen($) {
+  resetImageProbe() // a pane opened again asks the terminal again
   $.clock.after(20, () => loadEnv($).catch(() => {}))
   $.clock.after(40, () => refreshTitle($).catch(() => {}))
   $.clock.after(60, () => refreshTranscript($).catch(() => {}))
