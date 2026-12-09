@@ -1181,11 +1181,13 @@ function glint(img, p, head, len, color, rad) {
 }
 
 // A call, drawn while it happens, as an animated beam: a faint solid line from the middle of the main card's side into
-// the middle of the side of the card being used, and a stretch of light sweeping along it that way
+// the middle of the side of the card being used, and a stretch of light sweeping along it that way. The light goes at
+// one speed on every line: a lap that took the same time on all of them made it jump 20 pixels a frame on a long one
+const BEAM_PX_PER_S = 250
 function paintBeam(img, pts, color, now) {
   const p = pathInfo(pts)
   for (let i = 1; i < pts.length; i++) strokeLine(img, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], color, 0.28, 1.4)
-  const head = (((now / 1000) * 0.95) % 1) * (p.total + 80)
+  const head = ((now / 1000) * BEAM_PX_PER_S) % (p.total + 80)
   glint(img, p, head, 80, color, 2.6)
   glint(img, p, head - 22, 30, mixColor(color, 0xffffff, 0.55), 1.4)
   const [sx, sy] = pts[0]

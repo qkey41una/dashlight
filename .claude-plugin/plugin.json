@@ -50,7 +50,7 @@
       "type": "number",
       "title": "Animation frames per second",
       "description": "How often the moving light of a call is repainted (the rest of the picture is redrawn when it changes and every few seconds; the demo redraws all of it). Lower it if it feels heavy",
-      "default": 20,
+      "default": 30,
       "min": 1,
       "max": 30
     },

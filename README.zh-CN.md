@@ -114,7 +114,7 @@ claude --plugin-dir /path/to/dashlight
 | `theme` | `auto` | `auto` 跟随 Claude Code 自己的浅色主题。也可以直接指定：`dark`、`light`，或取自编辑器主题的整套配色：`tokyo-night`、`catppuccin-mocha`、`gruvbox-dark`、`nord`、`dracula`、`catppuccin-latte`、`solarized-light` |
 | `background` | `transparent` | `transparent` 让终端背景透出来；`solid` 填满底色（终端把透明部分画错时用这个） |
 | `renderer` | `auto` | `image`、`text` 或 `auto`。图片需要能显示图片的终端（Ghostty、kitty、WezTerm）；其他终端、tmux 和 ssh 下 `auto` 会用文字版 |
-| `fps` | `20` | 调用光束每秒重画次数；画面其余部分在内容变化时和每隔几秒重画 |
+| `fps` | `30` | 调用光束每秒重画次数；画面其余部分在内容变化时和每隔几秒重画 |
 | `pane_columns` | `64` | 侧边面板请求的宽度（40 到 120） |
 | `cell_ratio` | `2.55` | 终端一个字符格的高宽比（1.8 到 3）。图上下有空白就调大，左右有空白就调小 |
 | `show_session_name` `show_band` `show_banner` `show_limits` `show_forecast` `show_config_counts` `show_cache` `show_tools` `show_receipt` `show_changes` `show_todos` `show_gate` `show_git` `show_shells` `show_mode` `show_attention` `show_agent_usage` `show_files` `show_advisor` `show_agents` `show_docs` `show_trends` `show_log` | 全部开启 | 每个部分一个开关 |

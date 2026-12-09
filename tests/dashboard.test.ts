@@ -610,7 +610,7 @@ test('the pane width setting is kept between 40 and 120, and defaults to 64', as
   expect(settings.paneColumns).toBe(40)
   applyOptions({})
   expect(settings.paneColumns).toBe(64)
-  expect(settings.fps).toBe(20)
+  expect(settings.fps).toBe(30)
 })
 
 test('the dashboard asks for the pane width the user set', { options: { pane_columns: 72 } }, async ($, on) => {
@@ -1447,12 +1447,12 @@ test('the window row names the compaction and keeps the in-use groups ahead of t
 // A failure here means the picture changed, and says which scene; it does not say how.
 const GOLDEN: Record<string, string> = {
   // GOLDEN-START
-  'dark-64x44-run': '45fdb8d1:640x968',
+  'dark-64x44-run': '43b2f7e7:640x968',
   'dark-64x44-end': '5fd7fa70:640x968',
-  'light-64x40-run': '74fd95f1:640x836',
-  'dark-50x26-narrow': '3a757f98:500x572',
+  'light-64x40-run': '1a8f2c96:640x836',
+  'dark-50x26-narrow': '434cf40c:500x572',
   'dark-64x40-empty': 'e900618b:640x814',
-  'solid-64x30-run': '94ad4291:640x660',
+  'solid-64x30-run': '30ae2f49:640x660',
   // GOLDEN-END
 }
 
@@ -1928,7 +1928,7 @@ test('review fixes: a short pane reports the rows it drew, redirects are told ap
   expect(redact('{"password": "hunter2", "x": 1}')).toBe('{"password": ***, "x": 1}')
   expect(redact('max_tokens=4096')).toBe('max_tokens=4096')
   applyOptions({ fps: NaN, alert_context: NaN, alert_limit: NaN, pane_columns: NaN } as any)
-  expect([settings.fps, settings.alerts.context, settings.alerts.limit, settings.paneColumns]).toEqual([20, 85, 90, 64])
+  expect([settings.fps, settings.alerts.context, settings.alerts.limit, settings.paneColumns]).toEqual([30, 85, 90, 64])
   applyOptions({})
 })
 
