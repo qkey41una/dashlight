@@ -22,10 +22,20 @@ export function parseCell(text) {
   return w >= 4 && w <= 64 && h >= 8 && h <= 128 ? { w, h } : null
 }
 
+// A Mac without the developer tools has a stand-in for python3 that opens an installer: it is not to be run there
+async function installerWouldOpen($) {
+  try {
+    return (await $.process.run(['xcode-select', '-p'], { timeoutMs: 4000 })).exitCode !== 0
+  } catch (err) {
+    return false // there is no xcode-select: not a Mac
+  }
+}
+
 // null when it cannot be told (no python3, no terminal, one that reports no pixels)
 export async function readCell($) {
   try {
-    const out = await $.process.run(['python3', '-I', '-c', SCRIPT])
+    if (await installerWouldOpen($)) return null
+    const out = await $.process.run(['python3', '-I', '-c', SCRIPT], { timeoutMs: 4000 })
     return out && out.exitCode === 0 ? parseCell(out.stdout) : null
   } catch (err) {
     return null

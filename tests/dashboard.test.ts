@@ -2977,6 +2977,7 @@ test('the cell size is taken only when it can be one; commands lose their cd, fi
   expect(withoutCd('cd ~/a/b && git add x')).toBe('git add x')
   expect(withoutCd('cd "/a b"; cd c && ls')).toBe('ls')
   expect(withoutCd('cd /only')).toBe('cd /only')
+  expect(withoutCd('cd\nmake && make install')).toBe('cd\nmake && make install')
   expect(withoutCd('echo cd x && ls')).toBe('echo cd x && ls')
   expect(fitMiddle('tools-github-profile-card.md', 20 * CW)).toBe('tools-git…le-card.md')
   expect(fitMiddle('log.md', 20 * CW)).toBe('log.md')

@@ -508,7 +508,7 @@ export async function replayHistory($) {
     if (state.log.length === 0) {
       const past = [
         ...r.files.map((f) => ({ at: f.at || now, text: (f.kind === 'write' ? 'Edit ' : 'Read ') + baseName(f.path), kind: f.kind === 'write' ? 'edit' : 'info', who: f.kind === 'write' ? 'update' : 'main', path: f.path })),
-        ...r.cmds.map((c) => ({ at: c.at || now, text: 'Bash ' + clean(c.command.replace(/\s+/g, ' '), 28) + (c.failed ? '  failed' : '  done'), kind: c.failed ? 'error' : 'info', who: 'main' })),
+        ...r.cmds.map((c) => ({ at: c.at || now, text: 'Bash ' + clean(withoutCd(c.command).replace(/\s+/g, ' '), 28) + (c.failed ? '  failed' : '  done'), kind: c.failed ? 'error' : 'info', who: 'main' })),
       ].sort((a, b) => a.at - b.at)
       for (const l of past.slice(-12)) say(l.at, l.who, l.text, l.kind, l.path)
     }
@@ -1686,9 +1686,10 @@ function slice(img, x0, w) {
 const pngOf = (img) => ({ png: toBase64(encodePng(img.data, img.w, img.h)) })
 // Where the terminal's cells are smaller than the picture's, it is brought to their size here, so the terminal shows it
 // pixel for pixel: left to the terminal, thin strokes drop out. `size` is the box in cells
-const fitted = (img, size) => (size && cell && cell.w < CW ? resample(img, size.columns * cell.w, size.rows * cell.h) : img)
+const fitted = (img, size) => (size && cell && (cell.w < CW || size.rows * cell.h < img.h) ? resample(img, size.columns * cell.w, size.rows * cell.h) : img)
 
 export async function refreshCell($) {
+  if (rendererNow() === 'text') return // no picture to size
   const found = await readCell($)
   const changed = JSON.stringify(found) !== JSON.stringify(cell)
   cell = found
@@ -1935,7 +1936,7 @@ export function shellsTree(Box, Text, Button, v) {
         children: [
           Text({ color: hex(C.dim), children: [it.open ? '\u25be ' : '\u25b8 '] }),
           Text({ color: hex(color), children: [mark + ' '] }),
-          Text({ wrap: 'truncate-end', children: [it.command] }),
+          Text({ wrap: 'truncate-end', children: [withoutCd(it.command)] }),
           Text({ color: hex(color), children: ['  ' + shellStatusText(it)] }),
         ],
       }),
@@ -1976,7 +1977,7 @@ export function listsTree(Box, Text, Button, v, Link) {
             children: [
               Text({ color: hex(C.dim), children: ['  ' + (it.open ? '\u25be ' : '\u25b8 ')] }),
               Text({ color: hex(color), children: [mark + ' '] }),
-              Text({ wrap: 'truncate-end', children: [it.command.split('\n')[0]] }),
+              Text({ wrap: 'truncate-end', children: [withoutCd(it.command).split('\n')[0]] }),
             ],
           }),
         )
@@ -2012,7 +2013,7 @@ export function listsTree(Box, Text, Button, v, Link) {
         if (it.open) {
           out.push(Text({ key: 'ag-' + it.key + '-t', wrap: 'truncate-end', children: ['      ' + it.steps + (it.steps === 1 ? ' step' : ' steps')] }))
           if (it.cmds.length === 0 && it.files.length === 0) out.push(Text({ key: 'ag-' + it.key + '-n', color: hex(C.dim), children: ['      no commands or files yet'] }))
-          it.cmds.forEach((c, i) => out.push(Text({ key: 'ag-' + it.key + '-c' + i, wrap: 'truncate-end', color: hex(c.status === 'failed' ? C.red : c.status === 'running' ? C.orange : C.dim), children: ['      $ ' + c.command.split('\n')[0]] })))
+          it.cmds.forEach((c, i) => out.push(Text({ key: 'ag-' + it.key + '-c' + i, wrap: 'truncate-end', color: hex(c.status === 'failed' ? C.red : c.status === 'running' ? C.orange : C.dim), children: ['      $ ' + withoutCd(c.command).split('\n')[0]] })))
           it.files.forEach((f, i) => out.push(Text({ key: 'ag-' + it.key + '-f' + i, wrap: 'truncate-start', color: hex(C.dim), children: ['      ' + (f.kind === 'write' ? 'saved ' : 'read  ') + f.path] })))
         }
       }

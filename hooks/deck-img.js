@@ -783,7 +783,9 @@ function hudRows(view, now, dense) {
           // the last two parts of the path: the file and the folder it is in
           const short = f.path.split('/').slice(-2).join('/')
           const nums = '+' + f.added + ' -' + f.removed
-          text(img, fitMiddle(short, w - textWidth(nums) - 3 * CW), x, y, C.text)
+          const room = w - textWidth(nums) - 3 * CW
+          // the folder is dropped before any of the file's own name is
+          text(img, textWidth(short) <= room ? fit(short, room) : fitMiddle(f.path.split('/').pop(), room), x, y, C.text)
           const nx = x + w - textWidth(nums)
           text(img, '+' + f.added, nx, y, C.green, 1, true)
           text(img, ' -' + f.removed, nx + textWidth('+' + f.added), y, C.red, 1, true)
@@ -1120,7 +1122,7 @@ function docsCard(img, x, y, w, h, view, tile) {
 
 // A command without the `cd somewhere &&` in front of it: where it ran is not what it did, and it took the whole line
 export function withoutCd(command) {
-  const rest = String(command).replace(/^(\s*cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)\s*(&&|;|\n))+\s*/, '')
+  const rest = String(command).replace(/^(\s*cd[ \t]+("[^"]*"|'[^']*'|[^\s;&|]+)\s*(&&|;|\n))+\s*/, '')
   return rest === '' ? String(command) : rest
 }
 
