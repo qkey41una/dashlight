@@ -2927,6 +2927,7 @@ test('while a call stays under way the middle picture is not redrawn on a clock'
   await ui.find({ key: 'deck' })
   await clock.advance(10000)
   expect(blits).toContain('beam-r')
+  expect(blits).not.toContain('beam-l') // a command's line runs on the right only
   expect(blits).not.toContain('deck')
   end({ result: 'x' })
   await call

@@ -1697,7 +1697,8 @@ function frameSource(v, now, cols, avail) {
     agentsShown,
   }
 }
-const stripSources = (s, now) => ({ left: pngOf(beamStrip(s.left, s.lines, 'left', 0, now)), right: pngOf(beamStrip(s.right, s.lines, 'right', s.rightX, now)) })
+const stripSource = (s, side, now) => pngOf(beamStrip(s[side], s.lines, side, side === 'left' ? 0 : s.rightX, now))
+const stripSources = (s, now) => ({ left: stripSource(s, 'left', now), right: stripSource(s, 'right', now) })
 
 // What is being used just now: when this changes, the middle picture has to be drawn again
 const callsKey = (v) => JSON.stringify([v.calls, v.advisor.status, v.agents.filter((a) => a.status === 'running').map((a) => a.id)])
@@ -1753,9 +1754,12 @@ function startTimer($) {
         view.strips = null // the lines it holds are of calls that are over
         quiet($.ui.invalidate('ui.render'))
       } else if (view.strips && view.strips.lines.length > 0) {
-        const s = stripSources(view.strips, now)
-        res = await $.ui.blit({ requestId: DECK_PANE, key: 'beam-l', source: s.left })
-        if (!res || !res.deny) res = await $.ui.blit({ requestId: DECK_PANE, key: 'beam-r', source: s.right })
+        // a side with no line stands still: it is not sent again
+        for (const [key, side] of [['beam-l', 'left'], ['beam-r', 'right']]) {
+          if (!view.strips.lines.some((l) => l.side === side)) continue
+          res = await $.ui.blit({ requestId: DECK_PANE, key, source: stripSource(view.strips, side, now) })
+          if (res && res.deny) break
+        }
       }
       if (res && res.deny) {
         // The pane is gone: nothing to paint, and a demo has nobody to play to
