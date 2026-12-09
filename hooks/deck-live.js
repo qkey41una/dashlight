@@ -204,13 +204,23 @@ function baseName(path) {
   return i < 0 ? String(path) : String(path).slice(i + 1)
 }
 
-// The target a tool call is aimed at, short: a file's name, a search pattern, the start of a command
-// The file and the folder it is in, `auth/session.ts`: the log has the room, and two files of one name are told apart
-const folderAndName = (path) => String(path).split('/').filter((s) => s !== '').slice(-2).join('/')
+// The file and the folder it is in, `auth/session.ts`: the log has the room, and two files of one name are told apart.
+// Too long, the folder gives way: the file's name is what the line is for
+function folderAndName(path, max = 60) {
+  const parts = String(path).split('/').filter((s) => s !== '')
+  const name = parts[parts.length - 1] || ''
+  const whole = parts.slice(-2).join('/')
+  if (whole.length <= max) return whole
+  const room = max - name.length - 2 // the folder, its end kept, then `…/`
+  return room >= 3 ? '…' + parts[parts.length - 2].slice(-(room - 1)) + '/' + name : name
+}
 
+// The target a tool call is aimed at, short: a file's name (with its folder, in the log), a search pattern, the start of a command
 function targetOf(e, withFolder) {
   if (e.tool === 'Skill' && typeof e.skill === 'string' && e.skill !== '') return clean(e.skill, 28)
-  for (const key of ['file_path', 'path', 'notebook_path']) if (typeof e[key] === 'string' && e[key] !== '') return withFolder ? clean(folderAndName(e[key]), 60) : clean(baseName(e[key]), 28)
+  // a search says what it looks for before where
+  if ((e.tool === 'Grep' || e.tool === 'Glob') && typeof e.pattern === 'string' && e.pattern !== '') return clean(e.pattern, 28)
+  for (const key of ['file_path', 'path', 'notebook_path']) if (typeof e[key] === 'string' && e[key] !== '') return withFolder ? folderAndName(e[key]) : clean(baseName(e[key]), 28)
   for (const key of ['pattern', 'command', 'url', 'query']) if (typeof e[key] === 'string' && e[key] !== '') return clean(key === 'command' ? withoutCd(e[key]) : e[key], 28)
   return ''
 }

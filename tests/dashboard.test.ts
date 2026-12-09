@@ -2757,6 +2757,22 @@ test('files and scripts are two tiles side by side in the picture, both there at
   expect(drawDeckImage(noDocs, 20000, 64, 48, {}).rows).toBe(full.rows)
 })
 
+test('the log names a file with its folder, keeps the name whole when it is long, and a search by what it looks for', async () => {
+  resetDeck()
+  const $ = fake$()
+  const read = async (path: string, id: string) => {
+    await onToolStart($, { tool: 'Read', file_path: path, tool_use_id: id })
+    await onToolEnd($, { tool: 'Read', file_path: path, tool_use_id: id }, { result: 'x' })
+  }
+  await read('/w/very-long-component-directory-name-here/UserAuthenticationServiceImpl.test.ts', 'r1')
+  await read('/w/a/b/c.ts', 'r2')
+  await onToolStart($, { tool: 'Grep', path: '/w/src/', pattern: 'foo', tool_use_id: 'g1' })
+  await onToolEnd($, { tool: 'Grep', path: '/w/src/', pattern: 'foo', tool_use_id: 'g1' }, { result: 'x' })
+  const texts = snapshot(NOW).log.map((l: any) => l.text)
+  expect(texts[0]).toBe('Read …-directory-name-here/UserAuthenticationServiceImpl.test.ts')
+  expect(texts.slice(1)).toEqual(['Read b/c.ts', 'Grep foo'])
+})
+
 test('the log under the picture tells what the main loop read and ran, a read as a link to its folder', async () => {
   resetDeck()
   const $ = fake$()
