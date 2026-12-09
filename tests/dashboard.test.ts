@@ -2767,7 +2767,7 @@ test('the log under the picture tells what the main loop read and ran, a read as
   await onToolEnd($, { tool: 'Read', file_path: '/w/sub.ts', tool_use_id: 's', agentId: 'x' }, { result: 'x' })
   const log = snapshot(NOW).log
   expect(log.map((l: any) => [l.who, l.text, l.path || null])).toEqual([
-    ['main', 'Read a.ts', '/w/src/a.ts'],
+    ['main', 'Read src/a.ts', '/w/src/a.ts'],
     ['main', 'Bash npm test  done', null],
   ])
 })
@@ -2781,7 +2781,7 @@ test('in the log a background command is not called done, and the latest error s
   const log = snapshot(NOW).log
   expect(log[0].text).toContain('in background')
   const shown = pickLog(log, 3)
-  expect(shown.map((l: any) => l.text)).toEqual(['Bash sleep 9  interrupted', 'Read f4', 'Read f5'])
+  expect(shown.map((l: any) => l.text)).toEqual(['Bash sleep 9  interrupted', 'Read w/f4', 'Read w/f5'])
   expect(pickLog(log, 0)).toEqual([])
 })
 

@@ -205,9 +205,12 @@ function baseName(path) {
 }
 
 // The target a tool call is aimed at, short: a file's name, a search pattern, the start of a command
-function targetOf(e) {
+// The file and the folder it is in, `auth/session.ts`: the log has the room, and two files of one name are told apart
+const folderAndName = (path) => String(path).split('/').filter((s) => s !== '').slice(-2).join('/')
+
+function targetOf(e, withFolder) {
   if (e.tool === 'Skill' && typeof e.skill === 'string' && e.skill !== '') return clean(e.skill, 28)
-  for (const key of ['file_path', 'path', 'notebook_path']) if (typeof e[key] === 'string' && e[key] !== '') return clean(baseName(e[key]), 28)
+  for (const key of ['file_path', 'path', 'notebook_path']) if (typeof e[key] === 'string' && e[key] !== '') return withFolder ? clean(folderAndName(e[key]), 60) : clean(baseName(e[key]), 28)
   for (const key of ['pattern', 'command', 'url', 'query']) if (typeof e[key] === 'string' && e[key] !== '') return clean(key === 'command' ? withoutCd(e[key]) : e[key], 28)
   return ''
 }
@@ -222,8 +225,8 @@ function toolLabel(name) {
   return s
 }
 
-function describe(e) {
-  const target = targetOf(e)
+function describe(e, withFolder) {
+  const target = targetOf(e, withFolder)
   return toolLabel(e.tool) + (target ? ' ' + target : '')
 }
 
@@ -507,7 +510,7 @@ export async function replayHistory($) {
     // the log under the picture, from the same reads and commands, so a reload does not leave it empty
     if (state.log.length === 0) {
       const past = [
-        ...r.files.map((f) => ({ at: f.at || now, text: (f.kind === 'write' ? 'Edit ' : 'Read ') + baseName(f.path), kind: f.kind === 'write' ? 'edit' : 'info', who: f.kind === 'write' ? 'update' : 'main', path: f.path })),
+        ...r.files.map((f) => ({ at: f.at || now, text: (f.kind === 'write' ? 'Edit ' : 'Read ') + folderAndName(f.path), kind: f.kind === 'write' ? 'edit' : 'info', who: f.kind === 'write' ? 'update' : 'main', path: f.path })),
         ...r.cmds.map((c) => ({ at: c.at || now, text: 'Bash ' + clean(withoutCd(c.command).replace(/\s+/g, ' '), 28) + (c.failed ? '  failed' : '  done'), kind: c.failed ? 'error' : 'info', who: 'main' })),
       ].sort((a, b) => a.at - b.at)
       for (const l of past.slice(-12)) say(l.at, l.who, l.text, l.kind, l.path)
@@ -815,7 +818,7 @@ export async function onToolEnd($, e, result) {
   noteCall(e, now)
   const denied = isDenied(result)
   const failed = result === undefined || (!denied && result && result.isError === true)
-  const text = describe(e)
+  const text = describe(e, true) // for the log; the pills and the card keep the short form
   const edit = !denied && !failed && EDIT_TOOLS.has(e.tool)
   // Code changed, by anyone in the session: files change whichever agent edited them
   if (!denied && !failed) {
