@@ -193,7 +193,7 @@ const PLAIN_TYPES = new Set(['', 'agent', 'claude', 'fork', 'general-purpose'])
 function agentTitle(type, name, description) {
   const command = /^\/([\w:-]+)(\s|$)/.exec(String(description || ''))
   const plain = PLAIN_TYPES.has(String(type || ''))
-  const title = command ? command[1] : plain ? name || type || 'agent' : type
+  const title = !plain ? type : command ? command[1] : name || type || 'agent'
   return clean(String(title).split(':').pop(), 14)
 }
 
@@ -1113,12 +1113,14 @@ export async function onAgentSpawn($, e, started) {
   // the agent list may have shown it first: that card is the real one now
   const adopted = state.agents.find((a) => a.id === started.agentId)
   state.agents = state.agents.filter((a) => a.id !== started.agentId)
+  // the list may have known its name where the spawn does not
+  const title = adopted && PLAIN_TYPES.has(type) && !e.name ? adopted.label : agentTitle(type, e.name, e.description)
   state.agents.push({
     cmds: adopted ? adopted.cmds : undefined,
     files: adopted ? adopted.files : undefined,
     id: started.agentId,
     kind,
-    label: agentTitle(type, e.name, e.description),
+    label: title,
     role: model,
     status: 'running',
     task: clean(e.description || type, 60),
@@ -1130,7 +1132,7 @@ export async function onAgentSpawn($, e, started) {
   })
   // Keep six cards: drop the oldest finished one first, and a running one only if all are running
   trimAgents()
-  say(now, kind === 'other' ? 'agent' : kind, 'spawned · ' + agentTitle(type, e.name, e.description))
+  say(now, kind === 'other' ? 'agent' : kind, 'spawned · ' + title)
   $.clock.after(400, () => quiet(refreshAgents($)))
   await touch($)
 }

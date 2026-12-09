@@ -1053,7 +1053,7 @@ function agentCard(img, x, y, w, h, a, now) {
   const since = active ? sinceText(a.startedAt) : ''
   const sinceW = since ? textWidth(since) + 2 * CW : 0
   if (since) text(img, since, x + w - INSET_X - textWidth(since), r1 + CH, C.dim)
-  text(img, fit([a.role, a.task].filter(Boolean).join(' · '), w - TEXT_X - INSET_X - sinceW), x + TEXT_X, r1 + CH, C.soft)
+  text(img, fit([w >= 30 * CW ? '' : a.role, a.task].filter(Boolean).join(' · '), w - TEXT_X - INSET_X - sinceW), x + TEXT_X, r1 + CH, C.soft)
   const sg = a.status === 'running' ? SPIN[Math.floor(now / 140) % 4] : a.status === 'done' ? '+' : a.status === 'failed' ? 'x' : '.'
   const color = a.status === 'failed' ? C.red : a.status === 'done' ? C.green : active ? accent : C.dim
   text(img, fit(sg + ' ' + (held ? 'waiting · ' : '') + a.detail, w - TEXT_X - INSET_X), x + TEXT_X, r1 + 2 * CH, color)
@@ -1536,10 +1536,11 @@ function stripLines(img, view, now, cols, rows, y0) {
   lines.slice(0, max).forEach((l, i) => {
     const yy = (y + i) * CH
     dotAt(img, SIDE + DOT_R, yy + CH / 2, l.color, l.active, now)
-    text(img, fit(l.name, 12 * CW), SIDE + 2 * CW, yy, l.active ? C.text : C.soft)
-    text(img, fit(l.role, 9 * CW), SIDE + 15 * CW, yy, C.dim)
-    text(img, fit((l.active ? SPIN[Math.floor(now / 140) % 4] + ' ' : '. ') + l.status, 12 * CW), SIDE + 25 * CW, yy, l.active ? l.color : C.dim)
-    text(img, fit(l.detail, W - 2 * SIDE - 38 * CW), SIDE + 38 * CW, yy, C.dim)
+    // as wide as the longest title (14) and a model's name (10)
+    text(img, fit(l.name, 14 * CW), SIDE + 2 * CW, yy, l.active ? C.text : C.soft)
+    text(img, fit(l.role, 10 * CW), SIDE + 17 * CW, yy, C.dim)
+    text(img, fit((l.active ? SPIN[Math.floor(now / 140) % 4] + ' ' : '. ') + l.status, 12 * CW), SIDE + 28 * CW, yy, l.active ? l.color : C.dim)
+    text(img, fit(l.detail, W - 2 * SIDE - 41 * CW), SIDE + 41 * CW, yy, C.dim)
   })
   return y + max + 1
 }

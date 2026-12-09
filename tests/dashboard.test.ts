@@ -1449,7 +1449,7 @@ const GOLDEN: Record<string, string> = {
   // GOLDEN-START
   'dark-64x44-run': '43b2f7e7:640x968',
   'dark-64x44-end': '5fd7fa70:640x968',
-  'light-64x40-run': '1a8f2c96:640x836',
+  'light-64x40-run': '14ddca4b:640x836',
   'dark-50x26-narrow': '434cf40c:500x572',
   'dark-64x40-empty': 'e900618b:640x814',
   'solid-64x30-run': '30ae2f49:640x660',
@@ -2533,6 +2533,11 @@ test('an agent card is headed by what the agent is: the skill or the type, then 
   await onAgentSpawn($, { subagentType: 'feature-dev:code-reviewer', description: 'x' }, { agentId: 'r1', model: 'claude-haiku-5-5' })
   await onAgentSpawn($, { subagentType: 'general-purpose', description: '/Users/me/notes' }, { agentId: 'g1', model: 'claude-haiku-5-5' })
   expect(snapshot(NOW).agents.map((a: any) => [a.label, a.role])).toEqual([['code-review', 'Sonnet 5.5'], ['web-fetch', 'Haiku 5.5'], ['code-reviewer', 'Haiku 5.5'], ['general-purpo…', 'Haiku 5.5']])
+  // a type that says something is kept whatever the description starts with, and a spawn that names nothing keeps
+  // the name the list gave
+  await onAgentSpawn($, { subagentType: 'Explore', description: '/src audit' }, { agentId: 'e1', model: 'claude-haiku-5-5' })
+  await onAgentSpawn($, { subagentType: 'general-purpose', description: 'review' }, { agentId: 'f1', model: 'claude-sonnet-5-5' })
+  expect(snapshot(NOW).agents.slice(-2).map((a: any) => a.label)).toEqual(['Explore', 'code-review'])
   // the skill under way is named, not just "Skill"
   await onToolStart($, { tool: 'Skill', skill: 'code-review', tool_use_id: 's1' })
   expect(snapshot(NOW).main.task).toBe('Skill code-review')
