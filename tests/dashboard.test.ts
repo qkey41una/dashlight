@@ -2767,10 +2767,9 @@ test('the log names a file with its folder, keeps the name whole when it is long
   await read('/w/very-long-component-directory-name-here/UserAuthenticationServiceImpl.test.ts', 'r1')
   await read('/w/a/b/c.ts', 'r2')
   await onToolStart($, { tool: 'Grep', path: '/w/src/', pattern: 'foo', tool_use_id: 'g1' })
-  await onToolEnd($, { tool: 'Grep', path: '/w/src/', pattern: 'foo', tool_use_id: 'g1' }, { result: 'x' })
+  expect(snapshot(NOW).tools.running[0].detail).toBe('foo') // while it runs, what it looks for, not where
   const texts = snapshot(NOW).log.map((l: any) => l.text)
-  expect(texts[0]).toBe('Read …-directory-name-here/UserAuthenticationServiceImpl.test.ts')
-  expect(texts.slice(1)).toEqual(['Read b/c.ts', 'Grep foo'])
+  expect(texts).toEqual(['Read …-directory-name-here/UserAuthenticationServiceImpl.test.ts', 'Read b/c.ts'])
 })
 
 test('the log under the picture tells what the main loop read and ran, a read as a link to its folder', async () => {
